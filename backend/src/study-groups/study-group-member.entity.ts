@@ -5,6 +5,7 @@ import {
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
+  type Relation,
   Unique,
 } from 'typeorm';
 import { User } from '../users/user.entity';
@@ -26,13 +27,13 @@ export class StudyGroupMember {
     onDelete: 'CASCADE',
   })
   @JoinColumn({ name: 'userId' })
-  user: User;
+  user: Relation<User>;
 
   @ManyToOne(() => StudyGroup, (studyGroup) => studyGroup.memberships, {
     onDelete: 'CASCADE',
   })
   @JoinColumn({ name: 'studyGroupId' })
-  studyGroup: StudyGroup;
+  studyGroup: Relation<StudyGroup>;
 
   @CreateDateColumn()
   joinedAt: Date;

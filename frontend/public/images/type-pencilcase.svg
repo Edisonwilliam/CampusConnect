@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" fill="none" role="img" aria-label="Canvas zippered school pencil case illustration">
+  <rect width="600" height="600" fill="#f6f3ec"/>
+  <path d="M0 90H600M0 150H600M0 210H600M0 270H600M0 330H600M0 390H600M0 450H600M0 510H600" stroke="#ddd6c7" stroke-width="1"/>
+  <ellipse cx="304" cy="442" rx="192" ry="28" fill="#172536" fill-opacity="0.1"/>
+  <!-- Peeking wooden pencils & ruler -->
+  <g transform="rotate(-12 225 220)">
+    <rect x="206" y="135" width="24" height="175" rx="3" fill="#f4b942" stroke="#172536" stroke-width="4"/>
+    <path d="M206 135L218 106L230 135Z" fill="#f2d6b3" stroke="#172536" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M214 116L218 106L222 116Z" fill="#172536"/>
+    <line x1="214" y1="145" x2="214" y2="290" stroke="#172536" stroke-width="2" stroke-opacity="0.35"/>
+  </g>
+  <g transform="rotate(9 390 215)">
+    <rect x="372" y="128" width="26" height="178" rx="3" fill="#1b4332" stroke="#172536" stroke-width="4"/>
+    <rect x="372" y="128" width="26" height="22" rx="2" fill="#e06d2b" stroke="#172536" stroke-width="4"/>
+    <line x1="378" y1="168" x2="387" y2="168" stroke="#f6f3ec" stroke-width="3" stroke-linecap="round"/>
+    <line x1="378" y1="186" x2="391" y2="186" stroke="#f6f3ec" stroke-width="3" stroke-linecap="round"/>
+    <line x1="378" y1="204" x2="387" y2="204" stroke="#f6f3ec" stroke-width="3" stroke-linecap="round"/>
+    <line x1="378" y1="222" x2="391" y2="222" stroke="#f6f3ec" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <!-- Sticker outline behind pouch -->
+  <rect x="116" y="216" width="368" height="204" rx="28" fill="#fffdf9" stroke="#ddd6c7" stroke-width="3"/>
+  <!-- Main zippered canvas pencil pouch -->
+  <rect x="128" y="228" width="344" height="180" rx="22" fill="#f4b942" stroke="#172536" stroke-width="5"/>
+  <!-- Woven canvas lower panel -->
+  <path d="M128 334H472V386C472 398.15 462.15 408 450 408H150C137.85 408 128 398.15 128 386V334Z" fill="#1b4332" stroke="#172536" stroke-width="5"/>
+  <!-- Top zipper track -->
+  <rect x="148" y="216" width="304" height="20" rx="10" fill="#fffdf9" stroke="#172536" stroke-width="4"/>
+  <path d="M168 226H432" stroke="#172536" stroke-width="3" stroke-dasharray="6 7" stroke-linecap="round"/>
+  <!-- Brass zipper pull -->
+  <rect x="404" y="212" width="22" height="28" rx="6" fill="#e06d2b" stroke="#172536" stroke-width="4"/>
+  <path d="M415 240L426 266C427.5 269.5 425 273.5 421.2 273.5H408.8C405 273.5 402.5 269.5 404 266L415 240Z" fill="#e06d2b" stroke="#172536" stroke-width="3.5" stroke-linejoin="round"/>
+  <!-- Stitched name patch on pouch -->
+  <rect x="176" y="264" width="176" height="48" rx="8" fill="#fffdf9" stroke="#172536" stroke-width="3.5"/>
+  <line x1="194" y1="282" x2="292" y2="282" stroke="#172536" stroke-width="4" stroke-linecap="round"/>
+  <line x1="194" y1="296" x2="254" y2="296" stroke="#c93b3b" stroke-width="3" stroke-linecap="round"/>
+  <!-- Subtle highlight stroke -->
+  <path d="M148 360H220" stroke="#fffdf9" stroke-opacity="0.35" stroke-width="4" stroke-linecap="round"/>
+</svg>

@@ -1,55 +1,49 @@
 "use client";
 
-import { useAuth } from "../components/AuthProvider";
-import { useRouter } from "next/navigation";
+import { useAuth } from "./AuthProvider";
+import { ButtonLink } from "./Button";
+import { ArrowRightIcon } from "./Icons";
 
 const CTA = () => {
-  const router = useRouter();
   const { isAuthenticated, loading } = useAuth();
 
-  const handleGetStarted = () => {
-    if (loading) return;
-
-    if (isAuthenticated) {
-      router.push("/Marketplace");
-    } else {
-      router.push("/register");
-    }
-  };
-
   return (
-    <section className="bg-slate-950 py-24 sm:py-28">
-      <div className="mx-auto max-w-4xl px-5 text-center sm:px-6 lg:px-8">
-        <div className="mx-auto inline-flex items-center rounded-full border border-white/10 bg-white/5 px-4 py-2 text-xs font-semibold uppercase tracking-[0.18em] text-blue-400">
-          CampusConnect
+    <section className="border-t border-white/10 bg-[#1b4332] py-16 text-[#fffdf9] sm:py-20">
+      <div className="mx-auto flex max-w-7xl flex-col justify-between gap-8 px-4 sm:px-6 md:flex-row md:items-center lg:px-8">
+        <div className="max-w-xl">
+          <p className="font-mono text-xs uppercase tracking-widest text-[#d8f3dc]">
+            Get Started
+          </p>
+          <h2 className="font-display mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
+            Have an item to sell or a room opening up?
+          </h2>
+          <p className="mt-3 text-sm leading-6 text-[#d8f3dc]/85">
+            Create an account to post marketplace items, accommodation rooms,
+            student services, or study groups.
+          </p>
         </div>
 
-        <h2 className="mt-6 text-3xl font-bold tracking-tight text-white sm:text-4xl lg:text-5xl">
-          Your campus.
-          <span className="block text-slate-400">
-            Your community. One place.
-          </span>
-        </h2>
-
-        <p className="mx-auto mt-6 max-w-2xl text-base leading-7 text-slate-400 sm:text-lg">
-          Discover accommodation, buy and sell items, find useful services,
-          and connect with other students through one simple platform.
-        </p>
-
-        <div className="mt-9">
-          <button
-            onClick={handleGetStarted}
-            disabled={loading}
-            className="inline-flex items-center rounded-xl bg-white px-7 py-3.5 text-sm font-semibold text-slate-950 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-70"
-          >
-            {loading ? "Loading..." : "Get Started"}
-
-            {!loading && (
-              <span className="ml-2 transition-transform duration-200">
-                →
+        <div className="flex flex-wrap gap-3">
+          {!loading && (
+            <ButtonLink
+              href={isAuthenticated ? "/Marketplace" : "/register"}
+              variant="accent"
+              size="lg"
+            >
+              <span>
+                {isAuthenticated ? "Open Marketplace" : "Create Student Account"}
               </span>
-            )}
-          </button>
+              <ArrowRightIcon size={16} />
+            </ButtonLink>
+          )}
+          <ButtonLink
+            href="/groups"
+            variant="outline"
+            size="lg"
+            className="!border-white/40 !text-[#fffdf9] hover:!bg-white/10"
+          >
+            Browse Study Groups
+          </ButtonLink>
         </div>
       </div>
     </section>

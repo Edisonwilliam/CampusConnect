@@ -6,6 +6,7 @@ import {
   ManyToOne,
   OneToMany,
   PrimaryGeneratedColumn,
+  type Relation,
 } from 'typeorm';
 import { User } from '../users/user.entity';
 import { StudyGroupMember } from './study-group-member.entity';
@@ -43,13 +44,13 @@ export class StudyGroup {
     onDelete: 'CASCADE',
   })
   @JoinColumn({ name: 'userId' })
-  user: User;
+  user: Relation<User>;
 
   @OneToMany(
     () => StudyGroupMember,
     (membership) => membership.studyGroup,
   )
-  memberships: StudyGroupMember[];
+  memberships: Relation<StudyGroupMember[]>;
 
   @CreateDateColumn()
   createdAt: Date;

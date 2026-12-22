@@ -1,18 +1,28 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useAuth } from "../../components/AuthProvider";
+import { useToast } from "../../components/ToastProvider";
+import { useConfirm } from "../../components/ConfirmModal";
+import { Button } from "../../components/Button";
+import ListingImage from "../../components/ListingImage";
+import { DetailSkeleton, ErrorState } from "../../components/StateViews";
+import { fetchApi } from "../../lib/api";
+import { formatNaira } from "../../lib/format";
+import {
+  ArrowLeftIcon,
+  CloseIcon,
+  PencilIcon,
+  PinIcon,
+  TrashIcon,
+} from "../../components/Icons";
 
-const API_URL =
-  process.env.NEXT_PUBLIC_API_URL ||
-  "https://campusconnect-qgah.onrender.com";
-
-interface Accommodation {
+interface AccommodationDto {
   id: number;
   title: string;
   description: string;
-  price: number;
+  price: number | string;
   type: string;
   location: string;
   image?: string;
@@ -22,10 +32,17 @@ interface Accommodation {
   createdAt?: string;
 }
 
+interface Accommodation extends AccommodationDto {
+  price: number;
+}
+
 export default function AccommodationDetails() {
   const params = useParams();
   const router = useRouter();
   const { user } = useAuth();
+  const toast = useToast();
+  const { confirm } = useConfirm();
+  const [deleting, setDeleting] = useState(false);
 
   const [accommodation, setAccommodation] =
     useState<Accommodation | null>(null);
@@ -49,32 +66,56 @@ export default function AccommodationDetails() {
 
   const accommodationId = params?.id;
 
+  const fetchAccommodation = useCallback(async () => {
+    if (!accommodationId) return;
+    try {
+      setLoading(true);
+      setError("");
+
+      const data = await fetchApi<AccommodationDto>(
+        `/accommodation/${accommodationId}`,
+        { cache: "no-store" }
+      );
+
+      const formattedAccommodation: Accommodation = {
+        ...data,
+        price: Number(data.price),
+        image: data.image,
+      };
+
+      setAccommodation(formattedAccommodation);
+
+      setFormData({
+        title: data.title || "",
+        description: data.description || "",
+        price: data.price?.toString() || "",
+        type: data.type || "",
+        location: data.location || "",
+        contact: data.contact || "",
+      });
+    } catch (err) {
+      console.error(err);
+      setError(
+        err instanceof Error ? err.message : "Failed to load accommodation"
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [accommodationId]);
+
   useEffect(() => {
     if (!accommodationId) return;
-
-    const fetchAccommodation = async () => {
-      try {
-        setLoading(true);
-        setError("");
-
-        const response = await fetch(
-          `${API_URL}/accommodation/${accommodationId}`
-        );
-
-        if (!response.ok) {
-          throw new Error("Failed to fetch accommodation");
-        }
-
-        const data = await response.json();
-
-        const formattedAccommodation: Accommodation = {
+    const controller = new AbortController();
+    fetchApi<AccommodationDto>(`/accommodation/${accommodationId}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then((data) => {
+        setAccommodation({
           ...data,
           price: Number(data.price),
           image: data.image,
-        };
-
-        setAccommodation(formattedAccommodation);
-
+        });
         setFormData({
           title: data.title || "",
           description: data.description || "",
@@ -83,15 +124,22 @@ export default function AccommodationDetails() {
           location: data.location || "",
           contact: data.contact || "",
         });
-      } catch (err) {
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
         console.error(err);
-        setError("Failed to load accommodation");
-      } finally {
-        setLoading(false);
-      }
+        setError(
+          err instanceof Error ? err.message : "Failed to load accommodation"
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      });
+    return () => {
+      controller.abort();
     };
-
-    fetchAccommodation();
   }, [accommodationId]);
 
   const canManageAccommodation =
@@ -124,13 +172,13 @@ export default function AccommodationDetails() {
     }
 
     if (!file.type.startsWith("image/")) {
-      alert("Please select an image file.");
+      toast.warning("Invalid file", "Please select an image file.", "acc-det-img-type");
       e.target.value = "";
       return;
     }
 
     if (file.size > 5 * 1024 * 1024) {
-      alert("Image must be less than 5MB.");
+      toast.warning("File too large", "Image must be less than 5MB.", "acc-det-img-size");
       e.target.value = "";
       return;
     }
@@ -145,10 +193,8 @@ export default function AccommodationDetails() {
 
     if (!accommodation) return;
 
-    const token = localStorage.getItem("access_token");
-
-    if (!token) {
-      alert("Please log in first.");
+    if (!user) {
+      toast.warning("Sign in required", "Please log in first.", "acc-det-auth");
       return;
     }
 
@@ -168,25 +214,13 @@ export default function AccommodationDetails() {
         form.append("image", imageFile);
       }
 
-      const response = await fetch(
-        `${API_URL}/accommodation/${accommodation.id}`,
+      const result = await fetchApi<AccommodationDto>(
+        `/accommodation/${accommodation.id}`,
         {
           method: "PATCH",
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
           body: form,
         }
       );
-
-      if (!response.ok) {
-        const message = await response.text();
-        throw new Error(
-          message || "Failed to update accommodation"
-        );
-      }
-
-      const result = await response.json();
 
       const updatedAccommodation: Accommodation = {
         ...result,
@@ -208,14 +242,13 @@ export default function AccommodationDetails() {
       setImageFile(null);
       setShowEdit(false);
 
-      alert("Accommodation updated successfully.");
+      toast.success("Accommodation updated", updatedAccommodation.title);
     } catch (err) {
       console.error(err);
 
-      alert(
-        err instanceof Error
-          ? err.message
-          : "Failed to update accommodation."
+      toast.error(
+        "Couldn't update accommodation",
+        err instanceof Error ? err.message : "Failed to update accommodation."
       );
     } finally {
       setUpdating(false);
@@ -225,128 +258,128 @@ export default function AccommodationDetails() {
   const handleDelete = async () => {
     if (!accommodation) return;
 
-    const confirmed = window.confirm(
-      "Are you sure you want to delete this accommodation?"
-    );
+    const confirmed = await confirm({
+      title: "Delete this accommodation?",
+      description: `Permanently delete "${accommodation.title}" from CampusConnect?`,
+      confirmLabel: "Delete Listing",
+      cancelLabel: "Keep Listing",
+      tone: "destructive",
+    });
 
     if (!confirmed) return;
 
-    const token = localStorage.getItem("access_token");
-
-    if (!token) {
-      alert("Please log in first.");
+    if (!user) {
+      toast.warning("Sign in required", "Please log in first.", "acc-del-auth");
       return;
     }
 
+    setDeleting(true);
     try {
-      const response = await fetch(
-        `${API_URL}/accommodation/${accommodation.id}`,
-        {
-          method: "DELETE",
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
+      await fetchApi(`/accommodation/${accommodation.id}`, {
+        method: "DELETE",
+      });
 
-      if (!response.ok) {
-        const message = await response.text();
-
-        throw new Error(
-          message || "Failed to delete accommodation"
-        );
-      }
-
-      alert("Accommodation deleted successfully.");
+      toast.success("Accommodation deleted", accommodation.title);
 
       router.push("/accommodation");
     } catch (err) {
       console.error(err);
 
-      alert(
-        err instanceof Error
-          ? err.message
-          : "Failed to delete accommodation."
+      toast.error(
+        "Couldn't delete accommodation",
+        err instanceof Error ? err.message : "Failed to delete accommodation."
       );
+    } finally {
+      setDeleting(false);
     }
   };
 
   if (loading) {
     return (
-      <main className="flex min-h-screen items-center justify-center px-6">
-        <p className="text-gray-600">
-          Loading accommodation...
-        </p>
+      <main className="min-h-screen bg-gray-50 px-4 py-8">
+        <div className="mx-auto max-w-5xl">
+          <DetailSkeleton />
+        </div>
       </main>
     );
   }
 
   if (error || !accommodation) {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center px-6">
-        <p className="mb-4 text-red-600">
-          {error || "Accommodation not found."}
-        </p>
-
-        <button
-          onClick={() => router.push("/accommodation")}
-          className="rounded-lg bg-black px-5 py-2 text-white"
-        >
-          Back to Accommodation
-        </button>
+      <main className="min-h-screen bg-gray-50 px-4 py-8">
+        <div className="mx-auto max-w-3xl">
+          <ErrorState
+            title="Could not load accommodation"
+            message={error || "Accommodation not found."}
+            onRetry={fetchAccommodation}
+          />
+          <div className="mt-4 text-center">
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={() => router.push("/accommodation")}
+            >
+              Back to Accommodation
+            </Button>
+          </div>
+        </div>
       </main>
     );
   }
 
   return (
-    <main className="min-h-screen bg-gray-50 px-4 py-8">
+    <main className="min-h-screen bg-[var(--bg-paper)] px-4 py-8">
       <div className="mx-auto max-w-5xl">
-        <button
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={() => router.push("/accommodation")}
-          className="mb-6 text-sm text-gray-600 hover:text-black"
+          className="mb-6 !px-2"
         >
-          ← Back to Accommodation
-        </button>
+          <ArrowLeftIcon size={16} />
+          <span>Back to Accommodation</span>
+        </Button>
 
-        <div className="overflow-hidden rounded-2xl bg-white shadow-sm">
+        <div className="overflow-hidden rounded-xl border border-[#ddd6c7] bg-[#fffdf9]">
           <div className="grid grid-cols-1 md:grid-cols-2">
-            <div className="h-[350px] bg-gray-100 md:h-[500px]">
-              <img
-                src={
-                  accommodation.image ||
-                  "/placeholder.jpg"
-                }
+            <div className="relative h-[350px] bg-[#ede8dc] md:h-[500px]">
+              <ListingImage
+                src={accommodation.image}
                 alt={accommodation.title}
-                className="h-full w-full object-cover"
+                sizes="(max-width: 768px) 100vw, 50vw"
+                priority
               />
             </div>
 
             <div className="p-6 md:p-8">
               <div className="mb-4 flex items-start justify-between gap-4">
                 <div>
-                  <h1 className="text-2xl font-bold text-gray-900 md:text-3xl">
+                  <span className="rounded-md bg-[#ede8dc] px-2.5 py-1 font-mono text-xs font-medium text-[#181815]">
+                    {accommodation.type}
+                  </span>
+                  <h1 className="font-display mt-3 text-2xl font-semibold text-[#181815] md:text-3xl">
                     {accommodation.title}
                   </h1>
-
-                  <p className="mt-2 text-gray-500">
-                    {accommodation.type}
-                  </p>
                 </div>
               </div>
 
-              <p className="mb-6 text-2xl font-bold text-green-600">
-                ₦
-                {Number(
-                  accommodation.price
-                ).toLocaleString()}
+              <p className="mb-6 font-mono text-2xl font-semibold text-[#1b4332]">
+                {formatNaira(accommodation.price)}
+                <span className="font-sans text-xs font-normal text-[#7a756b]">
+                  {" "}
+                  / year
+                </span>
               </p>
 
-              <div className="space-y-4 text-gray-700">
+              <div className="space-y-4 border-t border-[#ede8dc] pt-5 text-sm text-[#57544d]">
                 <div>
-                  <p className="font-semibold text-gray-900">
+                  <p className="font-mono text-xs uppercase tracking-wider text-[#7a756b]">
                     Location
                   </p>
-                  <p>{accommodation.location}</p>
+                  <p className="mt-1 flex items-center gap-1.5 font-medium text-[#181815]">
+                    <PinIcon size={15} className="text-[#7a756b]" />
+                    {accommodation.location}
+                  </p>
                 </div>
 
                 <div>
@@ -379,19 +412,25 @@ export default function AccommodationDetails() {
 
               {canManageAccommodation && (
                 <div className="mt-8 flex flex-wrap gap-3">
-                  <button
+                  <Button
+                    variant="secondary"
+                    size="md"
                     onClick={() => setShowEdit(true)}
-                    className="rounded-lg bg-black px-5 py-2 text-white hover:bg-gray-800"
                   >
-                    Edit
-                  </button>
+                    <PencilIcon size={15} />
+                    <span>Edit</span>
+                  </Button>
 
-                  <button
+                  <Button
+                    variant="destructive"
+                    size="md"
+                    loading={deleting}
+                    loadingLabel="Deleting..."
                     onClick={handleDelete}
-                    className="rounded-lg bg-red-600 px-5 py-2 text-white hover:bg-red-700"
                   >
-                    Delete
-                  </button>
+                    <TrashIcon size={15} />
+                    <span>Delete</span>
+                  </Button>
                 </div>
               )}
             </div>
@@ -407,13 +446,14 @@ export default function AccommodationDetails() {
                 Edit Accommodation
               </h2>
 
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="iconSm"
+                aria-label="Close modal"
                 onClick={() => setShowEdit(false)}
-                className="text-2xl text-gray-500 hover:text-black"
               >
-                ×
-              </button>
+                <CloseIcon size={16} />
+              </Button>
             </div>
 
             <form
@@ -550,24 +590,24 @@ export default function AccommodationDetails() {
               </div>
 
               <div className="flex justify-end gap-3 pt-4">
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="md"
                   onClick={() => setShowEdit(false)}
-                  className="rounded-lg border px-5 py-2 hover:bg-gray-50"
                   disabled={updating}
                 >
                   Cancel
-                </button>
+                </Button>
 
-                <button
+                <Button
                   type="submit"
-                  disabled={updating}
-                  className="rounded-lg bg-black px-5 py-2 text-white hover:bg-gray-800 disabled:opacity-50"
+                  variant="primary"
+                  size="md"
+                  loading={updating}
+                  loadingLabel="Updating..."
                 >
-                  {updating
-                    ? "Updating..."
-                    : "Update Accommodation"}
-                </button>
+                  Update Accommodation
+                </Button>
               </div>
             </form>
           </div>

@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  ParseIntPipe,
   Patch,
   Post,
   Request,
@@ -12,18 +13,16 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { memoryStorage } from 'multer';
 
 import { AccommodationService } from './accommodation.service';
 import { CreateAccommodationDto } from './dto/create-accommodation.dto';
 import { UpdateAccommodationDto } from './dto/update-accommodation.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { createImageMulterOptions } from '../common/upload.util';
 
 @Controller('accommodation')
 export class AccommodationController {
-  constructor(
-    private readonly accommodationService: AccommodationService,
-  ) {}
+  constructor(private readonly accommodationService: AccommodationService) {}
 
   @Get()
   findAll() {
@@ -31,32 +30,13 @@ export class AccommodationController {
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.accommodationService.findOne(Number(id));
+  findOne(@Param('id', ParseIntPipe) id: number) {
+    return this.accommodationService.findOne(id);
   }
 
   @UseGuards(JwtAuthGuard)
   @Post()
-  @UseInterceptors(
-    FileInterceptor('image', {
-      storage: memoryStorage(),
-
-      fileFilter: (_req, file, callback) => {
-        if (!file.mimetype.startsWith('image/')) {
-          return callback(
-            new Error('Only image files are allowed'),
-            false,
-          );
-        }
-
-        callback(null, true);
-      },
-
-      limits: {
-        fileSize: 5 * 1024 * 1024,
-      },
-    }),
-  )
+  @UseInterceptors(FileInterceptor('image', createImageMulterOptions()))
   async create(
     @Body() createAccommodationDto: CreateAccommodationDto,
     @UploadedFile() file: Express.Multer.File,
@@ -71,34 +51,15 @@ export class AccommodationController {
 
   @UseGuards(JwtAuthGuard)
   @Patch(':id')
-  @UseInterceptors(
-    FileInterceptor('image', {
-      storage: memoryStorage(),
-
-      fileFilter: (_req, file, callback) => {
-        if (!file.mimetype.startsWith('image/')) {
-          return callback(
-            new Error('Only image files are allowed'),
-            false,
-          );
-        }
-
-        callback(null, true);
-      },
-
-      limits: {
-        fileSize: 5 * 1024 * 1024,
-      },
-    }),
-  )
+  @UseInterceptors(FileInterceptor('image', createImageMulterOptions()))
   async update(
-    @Param('id') id: string,
+    @Param('id', ParseIntPipe) id: number,
     @Body() updateAccommodationDto: UpdateAccommodationDto,
     @UploadedFile() file: Express.Multer.File,
     @Request() req: any,
   ) {
     return this.accommodationService.update(
-      Number(id),
+      id,
       updateAccommodationDto,
       req.user.userId,
       req.user.role,
@@ -108,12 +69,9 @@ export class AccommodationController {
 
   @UseGuards(JwtAuthGuard)
   @Delete(':id')
-  remove(
-    @Param('id') id: string,
-    @Request() req: any,
-  ) {
+  remove(@Param('id', ParseIntPipe) id: number, @Request() req: any) {
     return this.accommodationService.remove(
-      Number(id),
+      id,
       req.user.userId,
       req.user.role,
     );

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 450" fill="none" role="img" aria-label="Campus Connect listing placeholder">
+  <rect width="600" height="450" fill="#f6f3ec"/>
+  <path d="M0 75H600M0 135H600M0 195H600M0 255H600M0 315H600M0 375H600" stroke="#ddd6c7" stroke-width="1"/>
+  <line x1="78" y1="0" x2="78" y2="450" stroke="#c93b3b" stroke-opacity="0.35" stroke-width="2"/>
+  <rect x="165" y="95" width="270" height="250" rx="20" fill="#fffdf9" stroke="#ddd6c7" stroke-width="3"/>
+  <path d="M242 186C242 162.804 260.804 144 284 144H316C339.196 144 358 162.804 358 186V278C358 289.046 349.046 298 338 298H262C250.954 298 242 289.046 242 278V186Z" fill="#f4b942" stroke="#172536" stroke-width="5"/>
+  <path d="M276 144V132C276 125.373 281.373 120 288 120H312C318.627 120 324 125.373 324 132V144" stroke="#172536" stroke-width="5" stroke-linecap="round"/>
+  <rect x="262" y="218" width="76" height="54" rx="10" fill="#1b4332" stroke="#172536" stroke-width="4.5"/>
+  <line x1="278" y1="184" x2="322" y2="184" stroke="#172536" stroke-width="4.5" stroke-linecap="round"/>
+  <text x="300" y="384" text-anchor="middle" fill="#525b66" font-family="system-ui, sans-serif" font-size="16" font-weight="600">Campus Connect · Photo Pending</text>
+</svg>

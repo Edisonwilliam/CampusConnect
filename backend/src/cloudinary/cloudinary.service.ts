@@ -1,42 +1,55 @@
-import { Injectable, Inject } from '@nestjs/common';
-import { v2 as cloudinary } from 'cloudinary';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { assertValidImageBuffer } from '../common/upload.util';
 
 @Injectable()
 export class CloudinaryService {
-  constructor(@Inject('CLOUDINARY') private cloudinaryInstance: any) {}
+  constructor(@Inject('CLOUDINARY') private readonly cloudinaryInstance: any) {}
 
   async uploadImage(
     file: Express.Multer.File,
-    folder: string = 'campus-connect',
+    folder: string = 'campusconnect',
   ): Promise<{ url: string; publicId: string }> {
-    return new Promise((resolve, reject) => {
-      const stream = cloudinary.uploader.upload_stream(
-        {
-          folder: folder,
-          resource_type: 'auto',
-        },
-        (error: any, result: any) => {
-          if (error) {
-            reject(new Error(`Upload failed: ${error.message}`));
-          } else if (result) {
-            resolve({
-              url: result.secure_url,
-              publicId: result.public_id,
-            });
-          }
-        },
-      );
+    assertValidImageBuffer(file);
 
-      stream.end(file.buffer);
-    });
+    try {
+      const result = await new Promise<any>((resolve, reject) => {
+        const stream = this.cloudinaryInstance.uploader.upload_stream(
+          {
+            folder,
+            resource_type: 'image',
+          },
+          (error: any, res: any) => {
+            if (error) {
+              reject(error);
+            } else if (res?.secure_url && res?.public_id) {
+              resolve(res);
+            } else {
+              reject(new Error('Image provider returned an empty response'));
+            }
+          },
+        );
+
+        stream.end(file.buffer);
+      });
+
+      return {
+        url: result.secure_url,
+        publicId: result.public_id,
+      };
+    } catch (error) {
+      if (error instanceof BadRequestException) {
+        throw error;
+      }
+      throw new BadRequestException('Image upload failed. Please try again.');
+    }
   }
 
-  async deleteImage(publicId: string): Promise<void> {
+  async deleteImage(publicId?: string | null): Promise<void> {
+    if (!publicId) return;
     try {
-      await cloudinary.uploader.destroy(publicId);
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-      throw new Error(`Delete failed: ${errorMessage}`);
+      await this.cloudinaryInstance.uploader.destroy(publicId);
+    } catch {
+      // Avoid failing request cleanup when remote media was already removed
     }
   }
 }

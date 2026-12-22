@@ -2,35 +2,38 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useState,
 } from "react";
+import { ApiError, fetchApi } from "../lib/api";
 
-type User = {
+export type User = {
   id: number;
   firstName: string;
   lastName: string;
   email: string;
-  phone?: string;
+  phone?: string | null;
   school: string | null;
   department: string | null;
   level: string | null;
   role: "user" | "admin";
+  emailVerified?: boolean;
+  avatarUrl?: string | null;
+  createdAt?: string;
 };
 
 type AuthContextType = {
   user: User | null;
-  token: string | null;
   isAuthenticated: boolean;
   loading: boolean;
-  login: (token: string, user: User) => void;
-  logout: () => void;
+  setSessionUser: (user: User) => void;
+  refreshUser: () => Promise<User | null>;
+  logout: () => Promise<void>;
 };
 
-const AuthContext = createContext<AuthContextType | undefined>(
-  undefined
-);
+const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider = ({
   children,
@@ -38,52 +41,68 @@ export const AuthProvider = ({
   children: React.ReactNode;
 }) => {
   const [user, setUser] = useState<User | null>(null);
-  const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    const storedToken = localStorage.getItem("access_token");
-    const storedUser = localStorage.getItem("user");
-
-    if (storedToken) {
-      setToken(storedToken);
-    }
-
-    if (storedUser) {
-      try {
-        setUser(JSON.parse(storedUser));
-      } catch {
-        localStorage.removeItem("user");
+  const refreshUser = useCallback(async (): Promise<User | null> => {
+    try {
+      const me = await fetchApi<User>("/auth/me", {
+        cache: "no-store",
+        timeoutMs: 8000,
+      });
+      setUser(me);
+      return me;
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        setUser(null);
+      } else {
+        setUser(null);
       }
+      return null;
     }
-
-    setLoading(false);
   }, []);
 
-  const login = (newToken: string, newUser: User) => {
-    localStorage.setItem("access_token", newToken);
-    localStorage.setItem("user", JSON.stringify(newUser));
+  useEffect(() => {
+    // Clean up any legacy token/user stored in localStorage from older builds
+    try {
+      localStorage.removeItem("access_token");
+      localStorage.removeItem("user");
+    } catch {
+      // Ignore storage access errors
+    }
 
-    setToken(newToken);
+    let active = true;
+    (async () => {
+      await refreshUser();
+      if (active) setLoading(false);
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [refreshUser]);
+
+  const setSessionUser = useCallback((newUser: User) => {
     setUser(newUser);
-  };
+  }, []);
 
-  const logout = () => {
-    localStorage.removeItem("access_token");
-    localStorage.removeItem("user");
-
-    setToken(null);
-    setUser(null);
-  };
+  const logout = useCallback(async () => {
+    try {
+      await fetchApi("/auth/logout", { method: "POST" });
+    } catch {
+      // Clear client state even if request fails
+    } finally {
+      setUser(null);
+    }
+  }, []);
 
   return (
     <AuthContext.Provider
       value={{
         user,
-        token,
-        isAuthenticated: !!token,
+        isAuthenticated: !!user,
         loading,
-        login,
+        setSessionUser,
+        refreshUser,
         logout,
       }}
     >

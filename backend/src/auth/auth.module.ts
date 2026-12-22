@@ -6,6 +6,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { CaptchaService } from './captcha.service';
 import { User } from '../users/user.entity';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { GoogleStrategy } from './strategies/google.strategy';
@@ -13,29 +14,23 @@ import { GoogleStrategy } from './strategies/google.strategy';
 @Module({
   imports: [
     TypeOrmModule.forFeature([User]),
-
     ConfigModule,
-
     PassportModule.register({
       defaultStrategy: 'jwt',
     }),
-
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({
         secret: configService.get<string>('JWT_SECRET'),
         signOptions: {
-          expiresIn: '7d',
+          expiresIn: '1d',
         },
       }),
     }),
   ],
-
   controllers: [AuthController],
-
-  providers: [AuthService, JwtStrategy, GoogleStrategy],
-
+  providers: [AuthService, CaptchaService, JwtStrategy, GoogleStrategy],
   exports: [PassportModule, JwtModule],
 })
 export class AuthModule {}

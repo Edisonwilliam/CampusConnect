@@ -6,77 +6,94 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Inject } from '@nestjs/common';
 
 import { Service } from './service.entity';
 import { CreateServiceDto } from './dto/create-service.dto';
+import { UpdateServiceDto } from './dto/update-service.dto';
 import { User } from '../users/user.entity';
+import { CloudinaryService } from '../cloudinary/cloudinary.service';
 
 @Injectable()
 export class ServicesService {
   constructor(
     @InjectRepository(Service)
     private readonly serviceRepository: Repository<Service>,
-
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
-
-    @Inject('CLOUDINARY')
-    private readonly cloudinary: any,
+    private readonly cloudinaryService: CloudinaryService,
   ) {}
+
+  private toPublicService(service: Service) {
+    return {
+      id: service.id,
+      title: service.title,
+      category: service.category,
+      description: service.description,
+      phone: service.phone,
+      location: service.location,
+      price: service.price,
+      image: service.image,
+      userId: service.userId,
+      createdAt: service.createdAt,
+      user: service.user
+        ? {
+            id: service.user.id,
+            firstName: service.user.firstName,
+            lastName: service.user.lastName,
+          }
+        : undefined,
+    };
+  }
 
   async create(
     createServiceDto: CreateServiceDto,
     userId: number,
     file?: Express.Multer.File,
-  ): Promise<Service> {
-    const user = await this.userRepository.findOne({
-      where: { id: userId },
-    });
-
+  ) {
+    const user = await this.userRepository.findOne({ where: { id: userId } });
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
 
     let imageUrl: string | undefined;
+    let imagePublicId: string | undefined;
 
     if (file) {
-      const result = await new Promise<any>((resolve, reject) => {
-        const uploadStream = this.cloudinary.uploader.upload_stream(
-          {
-            folder: 'campusconnect/services',
-            resource_type: 'image',
-          },
-           (error: any, result: any) => {
-            if (error) {
-              reject(error);
-            } else {
-              resolve(result);
-            }
-          },
-        );
-
-        uploadStream.end(file.buffer);
-      });
-
-      imageUrl = result.secure_url;
+      const uploaded = await this.cloudinaryService.uploadImage(
+        file,
+        'campusconnect/services',
+      );
+      imageUrl = uploaded.url;
+      imagePublicId = uploaded.publicId;
     }
 
     const service = this.serviceRepository.create({
-      ...createServiceDto,
+      title: createServiceDto.title.trim(),
+      category: createServiceDto.category.trim(),
+      description: createServiceDto.description.trim(),
+      phone: createServiceDto.phone.trim(),
+      location: createServiceDto.location.trim(),
+      price: createServiceDto.price.trim(),
       image: imageUrl,
+      imagePublicId: imagePublicId ?? null,
       userId,
       user,
     });
 
-    return this.serviceRepository.save(service);
+    const saved = await this.serviceRepository.save(service);
+    return this.toPublicService(saved);
   }
 
-  async findOne(id: number): Promise<Service> {
+  async findOne(id: number) {
     const service = await this.serviceRepository.findOne({
       where: { id },
-      relations: {
-        user: true,
+      relations: { user: true },
+      select: {
+        user: {
+          id: true,
+          firstName: true,
+          lastName: true,
+        },
       },
     });
 
@@ -84,28 +101,40 @@ export class ServicesService {
       throw new NotFoundException('Service not found');
     }
 
-    return service;
+    return this.toPublicService(service);
   }
 
-  async findAll(): Promise<Service[]> {
-    return this.serviceRepository.find({
-      relations: {
-        user: true,
+  async findAll() {
+    const services = await this.serviceRepository.find({
+      relations: { user: true },
+      select: {
+        user: {
+          id: true,
+          firstName: true,
+          lastName: true,
+        },
       },
-      order: {
-        createdAt: 'DESC',
-      },
+      order: { createdAt: 'DESC' },
     });
+
+    return services.map((service) => this.toPublicService(service));
   }
 
   async update(
     id: number,
-    updateData: Partial<CreateServiceDto>,
+    updateData: UpdateServiceDto,
     userId: number,
     role: string,
     file?: Express.Multer.File,
-  ): Promise<Service> {
-    const service = await this.findOne(id);
+  ) {
+    const service = await this.serviceRepository.findOne({
+      where: { id },
+      relations: { user: true },
+    });
+
+    if (!service) {
+      throw new NotFoundException('Service not found');
+    }
 
     if (service.userId !== userId && role !== 'admin') {
       throw new ForbiddenException(
@@ -113,37 +142,31 @@ export class ServicesService {
       );
     }
 
-    let imageUrl: string | undefined;
-
     if (file) {
-      const result = await new Promise<any>((resolve, reject) => {
-        const uploadStream = this.cloudinary.uploader.upload_stream(
-          {
-            folder: 'campusconnect/services',
-            resource_type: 'image',
-          },
-          (error: any, result: any) => {
-            if (error) {
-              reject(error);
-            } else {
-              resolve(result);
-            }
-          },
-        );
-
-        uploadStream.end(file.buffer);
-      });
-
-      imageUrl = result.secure_url;
+      const uploaded = await this.cloudinaryService.uploadImage(
+        file,
+        'campusconnect/services',
+      );
+      await this.cloudinaryService.deleteImage(service.imagePublicId);
+      service.image = uploaded.url;
+      service.imagePublicId = uploaded.publicId;
     }
 
-    Object.assign(service, updateData);
-
-    if (imageUrl) {
-      service.image = imageUrl;
+    if (updateData.title !== undefined) service.title = updateData.title.trim();
+    if (updateData.category !== undefined) {
+      service.category = updateData.category.trim();
     }
+    if (updateData.description !== undefined) {
+      service.description = updateData.description.trim();
+    }
+    if (updateData.phone !== undefined) service.phone = updateData.phone.trim();
+    if (updateData.location !== undefined) {
+      service.location = updateData.location.trim();
+    }
+    if (updateData.price !== undefined) service.price = updateData.price.trim();
 
-    return this.serviceRepository.save(service);
+    const saved = await this.serviceRepository.save(service);
+    return this.toPublicService(saved);
   }
 
   async remove(
@@ -151,7 +174,11 @@ export class ServicesService {
     userId: number,
     role: string,
   ): Promise<{ message: string }> {
-    const service = await this.findOne(id);
+    const service = await this.serviceRepository.findOne({ where: { id } });
+
+    if (!service) {
+      throw new NotFoundException('Service not found');
+    }
 
     if (service.userId !== userId && role !== 'admin') {
       throw new ForbiddenException(
@@ -159,6 +186,7 @@ export class ServicesService {
       );
     }
 
+    await this.cloudinaryService.deleteImage(service.imagePublicId);
     await this.serviceRepository.remove(service);
 
     return {

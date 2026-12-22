@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  ParseIntPipe,
   Patch,
   Post,
   Request,
@@ -15,13 +16,13 @@ import { FileInterceptor } from '@nestjs/platform-express';
 
 import { MarketplaceService } from './marketplace.service';
 import { CreateListingDto } from './dto/create-listing.dto';
+import { UpdateListingDto } from './dto/update-listing.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { createImageMulterOptions } from '../common/upload.util';
 
 @Controller('marketplace')
 export class MarketplaceController {
-  constructor(
-    private readonly marketplaceService: MarketplaceService,
-  ) {}
+  constructor(private readonly marketplaceService: MarketplaceService) {}
 
   @Get()
   findAll() {
@@ -29,30 +30,13 @@ export class MarketplaceController {
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.marketplaceService.findOne(Number(id));
+  findOne(@Param('id', ParseIntPipe) id: number) {
+    return this.marketplaceService.findOne(id);
   }
 
   @UseGuards(JwtAuthGuard)
   @Post()
-  @UseInterceptors(
-    FileInterceptor('image', {
-      fileFilter: (_req, file, callback) => {
-        if (!file.mimetype.startsWith('image/')) {
-          return callback(
-            new Error('Only image files are allowed'),
-            false,
-          );
-        }
-
-        callback(null, true);
-      },
-
-      limits: {
-        fileSize: 5 * 1024 * 1024,
-      },
-    }),
-  )
+  @UseInterceptors(FileInterceptor('image', createImageMulterOptions()))
   create(
     @Body() createListingDto: CreateListingDto,
     @UploadedFile() file: Express.Multer.File,
@@ -67,27 +51,27 @@ export class MarketplaceController {
 
   @UseGuards(JwtAuthGuard)
   @Patch(':id')
+  @UseInterceptors(FileInterceptor('image', createImageMulterOptions()))
   update(
-    @Param('id') id: string,
-    @Body() createListingDto: CreateListingDto,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() updateListingDto: UpdateListingDto,
+    @UploadedFile() file: Express.Multer.File,
     @Request() req: any,
   ) {
     return this.marketplaceService.update(
-      Number(id),
-      createListingDto,
+      id,
+      updateListingDto,
       req.user.userId,
       req.user.role,
+      file,
     );
   }
 
   @UseGuards(JwtAuthGuard)
   @Delete(':id')
-  remove(
-    @Param('id') id: string,
-    @Request() req: any,
-  ) {
+  remove(@Param('id', ParseIntPipe) id: number, @Request() req: any) {
     return this.marketplaceService.remove(
-      Number(id),
+      id,
       req.user.userId,
       req.user.role,
     );

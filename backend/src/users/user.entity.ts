@@ -4,11 +4,10 @@ import {
   Entity,
   OneToMany,
   PrimaryGeneratedColumn,
+  type Relation,
 } from 'typeorm';
 import { Service } from '../services/service.entity';
 import { StudyGroup } from '../study-groups/study-group.entity';
-import { UndefinedForwardRefException } from '@nestjs/core/internal';
-
 
 @Entity('users')
 export class User {
@@ -16,10 +15,10 @@ export class User {
   id: number;
 
   @OneToMany(() => Service, (service) => service.user)
-  services: Service[];
+  services: Relation<Service[]>;
 
   @OneToMany(() => StudyGroup, (studyGroup) => studyGroup.user)
-  studyGroups: StudyGroup[];
+  studyGroups: Relation<StudyGroup[]>;
 
   @Column()
   firstName: string;
@@ -48,6 +47,57 @@ export class User {
   @Column({ default: 'user' })
   role: 'user' | 'admin';
 
+  @Column({ default: false })
+  emailVerified: boolean;
+
+  @Column({ type: 'varchar', nullable: true })
+  emailVerificationTokenHash: string | null;
+
+  @Column({ type: 'timestamp', nullable: true })
+  emailVerificationExpiresAt: Date | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  passwordResetTokenHash: string | null;
+
+  @Column({ type: 'timestamp', nullable: true })
+  passwordResetExpiresAt: Date | null;
+
+  @Column({ default: 0 })
+  failedLoginAttempts: number;
+
+  @Column({ type: 'timestamp', nullable: true })
+  lockoutUntil: Date | null;
+
   @CreateDateColumn()
   createdAt: Date;
+}
+
+export type SafeUser = {
+  id: number;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string | null;
+  school: string | null;
+  department: string | null;
+  level: string | null;
+  role: 'user' | 'admin';
+  emailVerified: boolean;
+  createdAt: Date;
+};
+
+export function sanitizeUser(user: User): SafeUser {
+  return {
+    id: user.id,
+    firstName: user.firstName,
+    lastName: user.lastName,
+    email: user.email,
+    phone: user.phone ?? null,
+    school: user.school ?? null,
+    department: user.department ?? null,
+    level: user.level ?? null,
+    role: user.role,
+    emailVerified: Boolean(user.emailVerified),
+    createdAt: user.createdAt,
+  };
 }

@@ -6,7 +6,7 @@ import { useAuth } from "../../../components/AuthProvider";
 
 export default function GoogleCallbackPage() {
   const router = useRouter();
-  const { login } = useAuth();
+  const { refreshUser } = useAuth();
   const hasRun = useRef(false);
 
   useEffect(() => {
@@ -14,49 +14,29 @@ export default function GoogleCallbackPage() {
     hasRun.current = true;
 
     const params = new URLSearchParams(window.location.search);
-    const token = params.get("token");
-    const userParam = params.get("user");
     const isNewUser = params.get("isNewUser") === "true";
 
-    console.log("Token:", token);
-    console.log("User:", userParam);
-    console.log("Is new user:", isNewUser);
+    (async () => {
+      const me = await refreshUser();
+      if (!me) {
+        router.replace("/login");
+        return;
+      }
 
-    if (!token || !userParam) {
-      console.error("Missing token or user");
-      router.push("/login");
-      return;
-    }
-
-    try {
-      const user = JSON.parse(userParam);
-
-      console.log("Parsed user:", user);
-
-      login(token, user);
-
-      const redirectPath = isNewUser
-        ? "/complete-profile"
-        : "/";
-
-      console.log("Redirecting to:", redirectPath);
-
-      router.push(redirectPath);
-    } catch (error) {
-      console.error("Error parsing user:", error);
-      router.push("/login");
-    }
-  }, [login, router]);
+      const needsProfile =
+        isNewUser || !me.school || !me.department || !me.level;
+      router.replace(needsProfile ? "/complete-profile" : "/");
+    })();
+  }, [refreshUser, router]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-900">
+    <main className="flex min-h-screen items-center justify-center bg-[#f6f4ef] px-4">
       <div className="text-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-white mx-auto mb-4"></div>
-
-        <p className="text-white text-lg">
-          Signing you in...
+        <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-2 border-[#1b4332] border-t-transparent" />
+        <p className="text-base font-medium text-[#1b1b18]">
+          Completing sign in...
         </p>
       </div>
-    </div>
+    </main>
   );
 }

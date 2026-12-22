@@ -28,6 +28,9 @@ export class Listing {
   @Column({ nullable: true })
   image?: string;
 
+  @Column({ type: 'varchar', nullable: true })
+  imagePublicId?: string | null;
+
   @Column()
   location: string;
 

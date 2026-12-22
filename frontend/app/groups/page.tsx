@@ -1,10 +1,16 @@
 "use client";
 
 import { useAuth } from "../components/AuthProvider";
-import Link from "next/link";
-import { useEffect, useState } from "react";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+import { useToast } from "../components/ToastProvider";
+import { Button, ButtonLink } from "../components/Button";
+import { useCallback, useEffect, useState } from "react";
+import { PlusIcon } from "../components/Icons";
+import {
+  EmptyState,
+  ErrorState,
+  ListingGridSkeleton,
+} from "../components/StateViews";
+import { fetchApi } from "../lib/api";
 
 type StudyGroup = {
   id: number;
@@ -24,10 +30,12 @@ type StudyGroup = {
 };
 
 export default function StudyGroupsPage() {
-  const { token, isAuthenticated } = useAuth();
+  const { isAuthenticated } = useAuth();
+  const toast = useToast();
 
   const [studyGroups, setStudyGroups] = useState<StudyGroup[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -41,45 +49,53 @@ export default function StudyGroupsPage() {
     location: "",
   });
 
+  const fetchStudyGroups = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await fetchApi<StudyGroup[]>("/study-groups", {
+        cache: "no-store",
+        signal,
+      });
+      setStudyGroups(data);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
+      if (signal?.aborted) return;
+
+      console.error("Error fetching study groups:", err);
+      setError(
+        err instanceof Error ? err.message : "Failed to load study groups."
+      );
+    } finally {
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
-
-    const fetchStudyGroups = async () => {
-      try {
-        const response = await fetch(
-          `${API_URL}/study-groups`,
-          {
-            cache: "no-store",
-            signal: controller.signal,
-          }
-        );
-
-        if (!response.ok) {
-          throw new Error(
-            `Failed to fetch study groups: ${response.status}`
-          );
-        }
-
-        const data = await response.json();
+    fetchApi<StudyGroup[]>("/study-groups", {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then((data) => {
         setStudyGroups(data);
-      } catch (error) {
-        if (
-          error instanceof DOMException &&
-          error.name === "AbortError"
-        ) {
-          return;
-        }
-
-        console.error("Error fetching study groups:", error);
-      } finally {
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        console.error("Error fetching study groups:", err);
+        setError(
+          err instanceof Error ? err.message : "Failed to load study groups."
+        );
+      })
+      .finally(() => {
         if (!controller.signal.aborted) {
           setLoading(false);
         }
-      }
-    };
-
-    fetchStudyGroups();
-
+      });
     return () => {
       controller.abort();
     };
@@ -103,35 +119,20 @@ export default function StudyGroupsPage() {
   ) => {
     e.preventDefault();
 
-    if (!token) {
+    if (!isAuthenticated) {
       return;
     }
 
     setSubmitting(true);
 
     try {
-      const response = await fetch(
-        `${API_URL}/study-groups`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify(formData),
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          Array.isArray(data.message)
-            ? data.message.join(", ")
-            : data.message ||
-              "Failed to create study group"
-        );
-      }
+      const data = await fetchApi<StudyGroup>("/study-groups", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(formData),
+      });
 
       setStudyGroups((prev) => [data, ...prev]);
 
@@ -146,13 +147,13 @@ export default function StudyGroupsPage() {
       });
 
       setShowForm(false);
+      toast.success("Study group created!", data.name);
     } catch (error) {
       console.error("Error creating study group:", error);
 
-      alert(
-        error instanceof Error
-          ? error.message
-          : "Failed to create study group"
+      toast.error(
+        "Couldn't create study group",
+        error instanceof Error ? error.message : "Failed to create study group."
       );
     } finally {
       setSubmitting(false);
@@ -160,29 +161,32 @@ export default function StudyGroupsPage() {
   };
 
   return (
-    <main className="min-h-screen bg-gray-50 px-4 py-10 sm:px-6 lg:px-8">
+    <main className="min-h-screen bg-[#f6f3ec] px-4 py-10 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-6xl">
-        <div className="mb-8 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+        <div className="mb-8 flex flex-col gap-5 border-b border-[#ddd6c7] pb-6 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="text-3xl font-bold text-gray-900 sm:text-4xl">
+            <p className="font-mono text-xs uppercase tracking-widest text-[#c85a17]">
+              Section D
+            </p>
+            <h1 className="font-display mt-2 text-3xl font-semibold text-[#181815] sm:text-4xl">
               Study Groups
             </h1>
 
-            <p className="mt-2 max-w-2xl text-gray-600">
+            <p className="mt-2 max-w-2xl text-sm text-[#57544d]">
               Find study groups, connect with other students, and
               learn together.
             </p>
           </div>
 
           {isAuthenticated && (
-            <button
+            <Button
+              variant={showForm ? "secondary" : "primary"}
+              size="md"
               onClick={() => setShowForm(!showForm)}
-              className="rounded-xl bg-black px-5 py-3 text-sm font-medium text-white transition hover:bg-gray-800"
             >
-              {showForm
-                ? "Close Form"
-                : "+ Add New Study Group"}
-            </button>
+              <PlusIcon size={16} />
+              <span>{showForm ? "Close Form" : "Add Study Group"}</span>
+            </Button>
           )}
         </div>
 
@@ -314,109 +318,113 @@ export default function StudyGroupsPage() {
               </div>
 
               <div className="flex flex-col gap-3 sm:col-span-2 sm:flex-row">
-                <button
+                <Button
                   type="submit"
-                  disabled={submitting}
-                  className="rounded-xl bg-black px-6 py-3 text-sm font-medium text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
+                  variant="primary"
+                  size="lg"
+                  loading={submitting}
+                  loadingLabel="Creating..."
                 >
-                  {submitting
-                    ? "Creating..."
-                    : "Create Study Group"}
-                </button>
+                  Create Study Group
+                </Button>
 
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="lg"
                   onClick={() => setShowForm(false)}
-                  className="rounded-xl border border-gray-300 bg-white px-6 py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-100"
+                  disabled={submitting}
                 >
                   Cancel
-                </button>
+                </Button>
               </div>
             </form>
           </div>
         )}
 
         {loading ? (
-          <div className="rounded-2xl border border-gray-200 bg-white p-10 text-center">
-            <p className="text-gray-500">
-              Loading study groups...
-            </p>
-          </div>
+          <ListingGridSkeleton
+            count={6}
+            columns="grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
+          />
+        ) : error ? (
+          <ErrorState
+            title="Could not load study groups"
+            message={error}
+            onRetry={() => fetchStudyGroups()}
+          />
         ) : studyGroups.length === 0 ? (
-          <div className="rounded-2xl border border-gray-200 bg-white p-10 text-center">
-            <h2 className="text-xl font-semibold text-gray-900">
-              No study groups yet
-            </h2>
-
-            <p className="mt-2 text-gray-500">
-              Be the first to create a study group.
-            </p>
-          </div>
+          <EmptyState
+            title="No study groups yet"
+            description="Be the first to create a study group."
+          />
         ) : (
           <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
             {studyGroups.map((group) => (
-              <div
+              <article
                 key={group.id}
-                className="flex flex-col rounded-2xl border border-gray-200 bg-white p-6 shadow-sm"
+                className="flex flex-col rounded-xl border border-[#ddd6c7] bg-[#fffdf9] p-6 transition-colors hover:border-[#1b4332]"
               >
                 <div className="flex items-start justify-between gap-3">
-                  <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700">
+                  <span className="rounded-md bg-[#ede8dc] px-2.5 py-1 font-mono text-[11px] font-medium text-[#181815]">
                     {group.course}
                   </span>
 
-                  <span className="text-sm text-gray-500">
+                  <span className="font-mono text-xs text-[#7a756b]">
                     {group.level}
                   </span>
                 </div>
 
-                <h2 className="mt-5 text-xl font-bold text-gray-900">
+                <h2 className="font-display mt-4 text-xl font-semibold text-[#181815]">
                   {group.name}
                 </h2>
 
-                <p className="mt-3 line-clamp-3 text-sm leading-6 text-gray-600">
+                <p className="mt-3 line-clamp-3 text-sm leading-6 text-[#57544d]">
                   {group.description}
                 </p>
 
-                <div className="mt-5 space-y-2 text-sm text-gray-600">
+                <div className="mt-5 space-y-2 text-sm text-[#57544d]">
                   <p>
-                    <span className="font-medium text-gray-900">
+                    <span className="font-semibold text-[#181815]">
                       Members:
                     </span>{" "}
-                    {group.members}
+                    <span className="font-mono">{group.members}</span>
                   </p>
 
                   <p>
-                    <span className="font-medium text-gray-900">
+                    <span className="font-semibold text-[#181815]">
                       Meeting:
                     </span>{" "}
                     {group.meetingDay} at {group.meetingTime}
                   </p>
 
                   <p>
-                    <span className="font-medium text-gray-900">
+                    <span className="font-semibold text-[#181815]">
                       Location:
                     </span>{" "}
                     {group.location}
                   </p>
                 </div>
 
-                <div className="mt-6 border-t border-gray-100 pt-4">
-                  <p className="text-xs text-gray-500">
+                <div className="mt-6 border-t border-[#ede8dc] pt-4">
+                  <p className="font-mono text-[11px] uppercase tracking-wider text-[#7a756b]">
                     Created by
                   </p>
 
-                  <p className="mt-1 text-sm font-medium text-gray-900">
+                  <p className="mt-1 text-sm font-medium text-[#181815]">
                     {group.user.firstName} {group.user.lastName}
                   </p>
                 </div>
 
-                <Link
+                <ButtonLink
                   href={`/groups/${group.id}`}
-                  className="mt-6 rounded-xl bg-black px-5 py-3 text-center text-sm font-medium text-white transition hover:bg-gray-800"
+                  variant="primary"
+                  size="md"
+                  fullWidth
+                  className="mt-6"
                 >
                   View Study Group
-                </Link>
-              </div>
+                </ButtonLink>
+              </article>
             ))}
           </div>
         )}

@@ -1,15 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Button, buttonClasses } from "../components/Button";
+import { API_URL, fetchApi } from "../lib/api";
 
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+type CaptchaChallenge = {
+  mode: "turnstile" | "recaptcha" | "challenge";
+  siteKey?: string;
+  challenge?: {
+    nonce: string;
+    expiresAt: number;
+    question: string;
+    token: string;
+  };
+};
 
 const Register = () => {
   const router = useRouter();
-
 
   const [formData, setFormData] = useState({
     firstName: "",
@@ -20,6 +29,42 @@ const Register = () => {
     department: "",
     level: "",
   });
+
+  const [captchaData, setCaptchaData] = useState<CaptchaChallenge | null>(null);
+  const [captchaAnswer, setCaptchaAnswer] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadChallenge = useCallback(async () => {
+    try {
+      const data = await fetchApi<CaptchaChallenge>("/auth/captcha-challenge", {
+        cache: "no-store",
+      });
+      setCaptchaData(data);
+      setCaptchaAnswer("");
+    } catch {
+      setError("Could not load verification challenge. Please refresh.");
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetchApi<CaptchaChallenge>("/auth/captcha-challenge", { cache: "no-store" })
+      .then((data) => {
+        if (active) {
+          setCaptchaData(data);
+          setCaptchaAnswer("");
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setError("Could not load verification challenge. Please refresh.");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
@@ -32,70 +77,61 @@ const Register = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
+
+    if (!captchaData?.challenge || !captchaAnswer.trim()) {
+      setError("Please answer the verification challenge.");
+      return;
+    }
+
+    setSubmitting(true);
 
     try {
-      const response = await fetch(
-        `${API_URL}/auth/register`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(formData),
-        }
-      );
+      const captchaToken = `${captchaData.challenge.token}:${captchaAnswer.trim()}`;
 
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data.message || "Registration failed"
-        );
-      }
-
-      console.log("Registration successful:", data);
+      await fetchApi("/auth/register", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          ...formData,
+          captchaToken,
+        }),
+      });
 
       router.push("/register/success");
-    } catch (error) {
-      console.error(error);
-
-      alert(
-        error instanceof Error
-          ? error.message
-          : "Something went wrong"
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Registration failed. Please try again."
       );
+      loadChallenge();
+    } finally {
+      setSubmitting(false);
     }
   };
 
- const handleGoogleSignup = () => {
-  window.location.href = `${API_URL}/auth/google`;
-};
-
   return (
-    <main className="min-h-screen bg-gray-50 px-4 py-10">
+    <main className="min-h-screen bg-[#f6f3ec] px-4 py-12">
       <div className="mx-auto max-w-md">
         <div className="mb-8 text-center">
-          <Link
-            href="/"
-            className="text-2xl font-bold text-gray-900"
-          >
-            Campus Connect
+          <Link href="/" className="font-display text-2xl font-bold text-[#181815]">
+            CampusConnect
           </Link>
 
-          <h1 className="mt-8 text-3xl font-bold text-gray-900">
+          <h1 className="font-display mt-6 text-3xl font-semibold text-[#181815]">
             Create your account
           </h1>
 
-          <p className="mt-2 text-gray-500">
-            Join your campus community today.
+          <p className="mt-2 text-sm text-[#57544d]">
+            Join your university marketplace and directory.
           </p>
         </div>
 
-        <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm md:p-8">
-          <button
-            type="button"
-            onClick={handleGoogleSignup}
-            className="flex w-full items-center justify-center gap-3 rounded-xl border border-gray-200 bg-white px-6 py-3.5 font-medium text-gray-700 transition hover:bg-gray-50"
+        <div className="rounded-xl border border-[#ddd6c7] bg-[#fffdf9] p-6 md:p-8">
+          <a
+            href={`${API_URL}/auth/google`}
+            className={buttonClasses({ variant: "secondary", size: "lg", fullWidth: true })}
           >
             <svg
               width="20"
@@ -103,6 +139,7 @@ const Register = () => {
               viewBox="0 0 24 24"
               fill="none"
               xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
             >
               <path
                 d="M21.805 12.23c0-.79-.065-1.56-.205-2.3H12v4.35h5.5a4.7 4.7 0 0 1-2.04 3.08v2.56h3.3c1.93-1.78 3.045-4.4 3.045-7.69Z"
@@ -121,24 +158,25 @@ const Register = () => {
                 fill="#EA4335"
               />
             </svg>
-
             Continue with Google
-          </button>
+          </a>
 
           <div className="my-6 flex items-center gap-4">
             <div className="h-px flex-1 bg-gray-200" />
-
-            <span className="text-sm text-gray-400">
-              OR
-            </span>
-
+            <span className="text-sm text-gray-400">OR</span>
             <div className="h-px flex-1 bg-gray-200" />
           </div>
 
-          <form
-            onSubmit={handleSubmit}
-            className="space-y-5"
-          >
+          {error && (
+            <div
+              role="alert"
+              className="mb-5 rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm text-red-700"
+            >
+              {error}
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-5">
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
               <div>
                 <label className="mb-2 block text-sm font-medium text-gray-700">
@@ -150,7 +188,7 @@ const Register = () => {
                   name="firstName"
                   value={formData.firstName}
                   onChange={handleChange}
-                  placeholder="John"
+                  placeholder="Ada"
                   required
                   className="w-full rounded-xl border border-gray-200 px-4 py-3 outline-none transition focus:border-black"
                 />
@@ -166,7 +204,7 @@ const Register = () => {
                   name="lastName"
                   value={formData.lastName}
                   onChange={handleChange}
-                  placeholder="Doe"
+                  placeholder="Okafor"
                   required
                   className="w-full rounded-xl border border-gray-200 px-4 py-3 outline-none transition focus:border-black"
                 />
@@ -183,7 +221,7 @@ const Register = () => {
                 name="email"
                 value={formData.email}
                 onChange={handleChange}
-                placeholder="you@example.com"
+                placeholder="you@university.edu"
                 required
                 className="w-full rounded-xl border border-gray-200 px-4 py-3 outline-none transition focus:border-black"
               />
@@ -199,11 +237,15 @@ const Register = () => {
                 name="password"
                 value={formData.password}
                 onChange={handleChange}
-                placeholder="Create a password"
-                minLength={6}
+                placeholder="At least 8 characters"
+                minLength={8}
+                maxLength={128}
                 required
                 className="w-full rounded-xl border border-gray-200 px-4 py-3 outline-none transition focus:border-black"
               />
+              <p className="mt-1.5 text-xs text-gray-500">
+                Use 8+ characters with uppercase, lowercase, and a number.
+              </p>
             </div>
 
             <div>
@@ -250,51 +292,62 @@ const Register = () => {
                 required
                 className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 outline-none transition focus:border-black"
               >
-                <option value="">
-                  Select your level
-                </option>
-
-                <option value="100 Level">
-                  100 Level
-                </option>
-
-                <option value="200 Level">
-                  200 Level
-                </option>
-
-                <option value="300 Level">
-                  300 Level
-                </option>
-
-                <option value="400 Level">
-                  400 Level
-                </option>
-
-                <option value="500 Level">
-                  500 Level
-                </option>
-
-                <option value="Postgraduate">
-                  Postgraduate
-                </option>
+                <option value="">Select your level</option>
+                <option value="100 Level">100 Level</option>
+                <option value="200 Level">200 Level</option>
+                <option value="300 Level">300 Level</option>
+                <option value="400 Level">400 Level</option>
+                <option value="500 Level">500 Level</option>
+                <option value="Postgraduate">Postgraduate</option>
               </select>
             </div>
 
-            <button
+            <div className="rounded-xl border border-gray-200 bg-gray-50 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="captchaAnswer"
+                  className="text-sm font-medium text-gray-700"
+                >
+                  {captchaData?.challenge
+                    ? `Human Check: ${captchaData.challenge.question}`
+                    : "Loading verification..."}
+                </label>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={loadChallenge}
+                  className="!h-auto !px-2 !py-1 text-xs underline"
+                >
+                  Refresh
+                </Button>
+              </div>
+              <input
+                id="captchaAnswer"
+                type="text"
+                inputMode="numeric"
+                value={captchaAnswer}
+                onChange={(e) => setCaptchaAnswer(e.target.value)}
+                placeholder="Enter your answer"
+                required
+                className="mt-2.5 w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-black"
+              />
+            </div>
+
+            <Button
               type="submit"
-              className="w-full rounded-xl bg-black px-6 py-3.5 font-medium text-white transition hover:bg-gray-800"
+              variant="primary"
+              size="lg"
+              fullWidth
+              loading={submitting}
+              loadingLabel="Creating Account..."
             >
               Create Account
-            </button>
+            </Button>
           </form>
 
           <p className="mt-6 text-center text-sm text-gray-500">
             Already have an account?{" "}
-
-            <Link
-              href="/login"
-              className="font-medium text-black hover:underline"
-            >
+            <Link href="/login" className="font-medium text-black hover:underline">
               Log in
             </Link>
           </p>

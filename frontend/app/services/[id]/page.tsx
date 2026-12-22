@@ -2,10 +2,15 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../../components/AuthProvider";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+import { useToast } from "../../components/ToastProvider";
+import { useConfirm } from "../../components/ConfirmModal";
+import { Button, ButtonLink, buttonClasses } from "../../components/Button";
+import ListingImage from "../../components/ListingImage";
+import { DetailSkeleton, ErrorState } from "../../components/StateViews";
+import { fetchApi } from "../../lib/api";
+import { ArrowLeftIcon, PhoneIcon, TrashIcon } from "../../components/Icons";
 
 type Service = {
   id: number;
@@ -16,7 +21,7 @@ type Service = {
   location: string;
   price: string;
   image?: string;
-  user: {
+  user?: {
     id: number;
     firstName: string;
     lastName: string;
@@ -27,105 +32,109 @@ export default function ServiceDetailsPage() {
   const params = useParams();
   const router = useRouter();
 
-  const { token, user } = useAuth();
+  const { isAuthenticated, user } = useAuth();
+  const toast = useToast();
+  const { confirm } = useConfirm();
 
   const [service, setService] = useState<Service | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  const fetchService = useCallback(async (signal?: AbortSignal) => {
+    if (!params.id) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await fetchApi<Service | Service[]>(
+        `/services/${params.id}`,
+        { cache: "no-store", signal }
+      );
+
+      const serviceData = Array.isArray(data) ? data[0] : data;
+      setService(serviceData || null);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
+      if (signal?.aborted) return;
+
+      console.error("Error fetching service:", err);
+      const msg = err instanceof Error ? err.message : "Failed to load service";
+      if (!msg.toLowerCase().includes("not found")) {
+        setError(msg);
+      }
+      setService(null);
+    } finally {
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
+    }
+  }, [params.id]);
+
   useEffect(() => {
+    if (!params.id) return;
     const controller = new AbortController();
-
-    const fetchService = async () => {
-      try {
-        const response = await fetch(
-          `${API_URL}/services/${params.id}`,
-          {
-            cache: "no-store",
-            signal: controller.signal,
-          }
-        );
-
-        if (!response.ok) {
-          throw new Error("Service not found");
-        }
-
-        const data = await response.json();
-
-        const serviceData = Array.isArray(data)
-          ? data[0]
-          : data;
-
+    fetchApi<Service | Service[]>(`/services/${params.id}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then((data) => {
+        const serviceData = Array.isArray(data) ? data[0] : data;
         setService(serviceData || null);
-      } catch (error) {
-        if (
-          error instanceof DOMException &&
-          error.name === "AbortError"
-        ) {
-          return;
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        console.error("Error fetching service:", err);
+        const msg =
+          err instanceof Error ? err.message : "Failed to load service";
+        if (!msg.toLowerCase().includes("not found")) {
+          setError(msg);
         }
-
-        console.error("Error fetching service:", error);
         setService(null);
-      } finally {
+      })
+      .finally(() => {
         if (!controller.signal.aborted) {
           setLoading(false);
         }
-      }
-    };
-
-    if (params.id) {
-      fetchService();
-    }
-
+      });
     return () => {
       controller.abort();
     };
   }, [params.id]);
 
   const handleDelete = async () => {
-    if (!token || !service) {
-      alert("Please log in.");
+    if (!isAuthenticated || !service) {
+      toast.warning("Sign in required", "Please log in first.", "svc-det-auth");
       return;
     }
 
-    const confirmed = window.confirm(
-      "Are you sure you want to delete this service?"
-    );
+    const confirmed = await confirm({
+      title: "Delete this service?",
+      description: `Permanently delete "${service.title}" from Campus Services?`,
+      confirmLabel: "Delete Service",
+      cancelLabel: "Keep Service",
+      tone: "destructive",
+    });
 
     if (!confirmed) return;
 
     try {
       setDeleting(true);
 
-      const response = await fetch(
-        `${API_URL}/services/${service.id}`,
-        {
-          method: "DELETE",
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
+      await fetchApi(`/services/${service.id}`, {
+        method: "DELETE",
+      });
 
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          result.message || "Failed to delete service"
-        );
-      }
-
-      alert("Service deleted successfully!");
+      toast.success("Service deleted", service.title);
 
       router.push("/services");
     } catch (error) {
       console.error("Error deleting service:", error);
 
-      alert(
-        error instanceof Error
-          ? error.message
-          : "Something went wrong"
+      toast.error(
+        "Couldn't delete service",
+        error instanceof Error ? error.message : "Something went wrong."
       );
     } finally {
       setDeleting(false);
@@ -136,9 +145,21 @@ export default function ServiceDetailsPage() {
     return (
       <main className="min-h-screen bg-gray-50 px-4 py-10 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-4xl">
-          <p className="text-gray-500">
-            Loading service...
-          </p>
+          <DetailSkeleton />
+        </div>
+      </main>
+    );
+  }
+
+  if (error) {
+    return (
+      <main className="min-h-screen bg-gray-50 px-4 py-10 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-3xl">
+          <ErrorState
+            title="Could not load service"
+            message={error}
+            onRetry={() => fetchService()}
+          />
         </div>
       </main>
     );
@@ -164,62 +185,62 @@ export default function ServiceDetailsPage() {
               The service you are looking for does not exist.
             </p>
 
-            <Link
-              href="/services"
-              className="mt-6 inline-block rounded-xl bg-black px-6 py-3 text-sm font-medium text-white hover:bg-gray-800"
-            >
+            <ButtonLink href="/services" variant="primary" size="md" className="mt-6">
               Browse Services
-            </Link>
+            </ButtonLink>
           </div>
         </div>
       </main>
     );
   }
 
-  const provider = `${service.user.firstName} ${service.user.lastName}`;
+  const provider = service.user
+    ? `${service.user.firstName} ${service.user.lastName}`
+    : "Campus Provider";
 
   const isOwner =
-    Number(user?.id) === Number(service.user.id);
+    !!service.user && Number(user?.id) === Number(service.user.id);
 
   const isAdmin = user?.role === "admin";
 
   const canManage = isOwner || isAdmin;
 
   return (
-    <main className="min-h-screen bg-gray-50 px-4 py-10 sm:px-6 lg:px-8">
+    <main className="min-h-screen bg-[#f6f3ec] px-4 py-10 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-4xl">
         <Link
           href="/services"
-          className="mb-8 inline-flex items-center text-sm font-medium text-gray-600 hover:text-black"
+          className="mb-8 inline-flex items-center gap-1.5 text-sm font-medium text-[#57544d] hover:text-[#1b4332]"
         >
-          ← Back to Services
+          <ArrowLeftIcon size={16} /> Back to Services
         </Link>
 
-        <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-          <div className="border-b border-gray-100 bg-gray-100">
-            <img
-              src={service.image || "/placeholder.jpg"}
+        <div className="overflow-hidden rounded-xl border border-[#ddd6c7] bg-[#fffdf9]">
+          <div className="relative h-72 border-b border-[#ede8dc] bg-[#ede8dc] sm:h-96">
+            <ListingImage
+              src={service.image}
               alt={service.title}
-              className="h-72 w-full object-cover sm:h-96"
+              sizes="(max-width: 768px) 100vw, 896px"
+              priority
             />
           </div>
 
-          <div className="border-b border-gray-100 p-6 sm:p-8">
+          <div className="border-b border-[#ede8dc] p-6 sm:p-8">
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-              <span className="rounded-full bg-gray-100 px-4 py-1.5 text-sm font-medium text-gray-700">
+              <span className="rounded-md bg-[#ede8dc] px-3 py-1 font-mono text-xs font-medium text-[#181815]">
                 {service.category}
               </span>
 
-              <span className="text-lg font-bold text-gray-900">
+              <span className="font-mono text-lg font-semibold text-[#1b4332]">
                 {service.price}
               </span>
             </div>
 
-            <h1 className="text-3xl font-bold text-gray-900 sm:text-4xl">
+            <h1 className="font-display text-3xl font-semibold text-[#181815] sm:text-4xl">
               {service.title}
             </h1>
 
-            <p className="mt-4 max-w-2xl leading-7 text-gray-600">
+            <p className="mt-4 max-w-2xl text-sm leading-7 text-[#57544d]">
               {service.description}
             </p>
           </div>
@@ -267,35 +288,28 @@ export default function ServiceDetailsPage() {
           </div>
 
           {canManage && (
-            <div className="border-t border-gray-100 p-6 sm:p-8">
+            <div className="border-t border-[var(--border-rule)] p-6 sm:p-8">
               <div className="flex flex-col gap-3 sm:flex-row">
-                <Link
-                  href={`/services/${service.id}/edit`}
-                  className="rounded-xl border border-gray-300 px-6 py-3 text-center text-sm font-medium text-gray-700 transition hover:bg-gray-100"
-                >
-                  Edit Service
-                </Link>
-
-                <button
-                  type="button"
+                <Button
+                  variant="destructive"
+                  size="md"
+                  loading={deleting}
+                  loadingLabel="Deleting..."
                   onClick={handleDelete}
-                  disabled={deleting}
-                  className="rounded-xl bg-red-600 px-6 py-3 text-sm font-medium text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {deleting
-                    ? "Deleting..."
-                    : "Delete Service"}
-                </button>
+                  <TrashIcon size={16} />
+                  <span>Delete Service</span>
+                </Button>
               </div>
             </div>
           )}
 
-          <div className="border-t border-gray-100 bg-gray-50 p-6 sm:p-8">
-            <h2 className="text-lg font-semibold text-gray-900">
+          <div className="border-t border-[var(--border-rule)] bg-[var(--bg-paper)] p-6 sm:p-8">
+            <h2 className="font-display text-lg font-semibold text-[var(--ink-primary)]">
               Interested in this service?
             </h2>
 
-            <p className="mt-1 text-sm text-gray-500">
+            <p className="mt-1 text-sm text-[var(--ink-secondary)]">
               Contact the provider to ask questions or make a
               booking.
             </p>
@@ -303,17 +317,15 @@ export default function ServiceDetailsPage() {
             <div className="mt-5 flex flex-col gap-3 sm:flex-row">
               <a
                 href={`tel:${service.phone}`}
-                className="rounded-xl bg-black px-6 py-3 text-center text-sm font-medium text-white transition hover:bg-gray-800"
+                className={buttonClasses({ variant: "primary", size: "lg" })}
               >
-                📞 Contact Provider
+                <PhoneIcon size={16} />
+                <span>Contact Provider</span>
               </a>
 
-              <Link
-                href="/services"
-                className="rounded-xl border border-gray-300 bg-white px-6 py-3 text-center text-sm font-medium text-gray-700 transition hover:bg-gray-100"
-              >
+              <ButtonLink href="/services" variant="secondary" size="lg">
                 Browse More Services
-              </Link>
+              </ButtonLink>
             </div>
           </div>
         </div>

@@ -1,13 +1,29 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../../components/AuthProvider";
 import { useCart } from "../../components/CartContent";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+import { useToast } from "../../components/ToastProvider";
+import { useConfirm } from "../../components/ConfirmModal";
+import {
+  Button,
+  ButtonLink,
+  QuantityStepper,
+} from "../../components/Button";
+import ListingImage from "../../components/ListingImage";
+import { DetailSkeleton, ErrorState } from "../../components/StateViews";
+import { fetchApi, MarketplaceListingDto } from "../../lib/api";
+import { formatNaira } from "../../lib/format";
+import {
+  ArrowLeftIcon,
+  CartIcon,
+  CheckIcon,
+  PencilIcon,
+  PinIcon,
+  TrashIcon,
+} from "../../components/Icons";
 
 type Product = {
 id: number;
@@ -16,7 +32,7 @@ price: number;
 category: string;
 condition: string;
 location: string;
-image: string;
+image?: string | null;
 description: string;
 sellerId: number;
 };
@@ -27,9 +43,12 @@ const params = useParams();
 const router = useRouter();
 const { user } = useAuth();
 const { addToCart } = useCart();
+const toast = useToast();
+const { confirm } = useConfirm();
 
 const [product, setProduct] = useState<Product | null>(null);
 const [loading, setLoading] = useState(true);
+const [error, setError] = useState<string | null>(null);
 const [deleting, setDeleting] = useState(false);
 const [editing, setEditing] = useState(false);
 const [saving, setSaving] = useState(false);
@@ -45,19 +64,15 @@ location: "",
 description: "",
 });
 
-useEffect(() => {
-const loadProduct = async () => {
-try {
-const response = await fetch(
-`${API_URL}/marketplace/${params.id}`
-);
-
-
-    if (!response.ok) {
-      throw new Error("Product not found");
-    }
-
-    const data = await response.json();
+const loadProduct = useCallback(async () => {
+  if (!params.id) return;
+  setLoading(true);
+  setError(null);
+  try {
+    const data = await fetchApi<MarketplaceListingDto>(
+      `/marketplace/${params.id}`,
+      { cache: "no-store" }
+    );
 
     const formattedProduct: Product = {
       id: data.id,
@@ -68,7 +83,7 @@ const response = await fetch(
       location: data.location,
       description: data.description,
       sellerId: data.sellerId,
-      image: data.image || "/placeholder.jpg",
+      image: data.image || null,
     };
 
     setProduct(formattedProduct);
@@ -81,18 +96,63 @@ const response = await fetch(
       location: data.location,
       description: data.description,
     });
-  } catch (error) {
-    console.error("Failed to load product:", error);
+  } catch (err) {
+    console.error("Failed to load product:", err);
+    const msg = err instanceof Error ? err.message : "Failed to load product";
+    if (!msg.toLowerCase().includes("not found")) {
+      setError(msg);
+    }
+    setProduct(null);
   } finally {
     setLoading(false);
   }
-};
+}, [params.id]);
 
-if (params.id) {
-  loadProduct();
-}
-
-
+useEffect(() => {
+  if (!params.id) return;
+  const controller = new AbortController();
+  fetchApi<MarketplaceListingDto>(`/marketplace/${params.id}`, {
+    cache: "no-store",
+    signal: controller.signal,
+  })
+    .then((data) => {
+      setProduct({
+        id: data.id,
+        title: data.title,
+        price: Number(data.price),
+        category: data.category,
+        condition: data.condition,
+        location: data.location,
+        description: data.description,
+        sellerId: data.sellerId,
+        image: data.image || null,
+      });
+      setEditData({
+        title: data.title,
+        price: String(data.price),
+        category: data.category,
+        condition: data.condition,
+        location: data.location,
+        description: data.description,
+      });
+    })
+    .catch((err) => {
+      if (controller.signal.aborted) return;
+      console.error("Failed to load product:", err);
+      const msg = err instanceof Error ? err.message : "Failed to load product";
+      if (!msg.toLowerCase().includes("not found")) {
+        setError(msg);
+      }
+      setProduct(null);
+    })
+    .finally(() => {
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
+    });
+  return () => {
+    controller.abort();
+  };
 }, [params.id]);
 
 const canManage =
@@ -104,44 +164,32 @@ const handleDelete = async () => {
 if (!product) return;
 
 
-const confirmed = window.confirm(
-  "Are you sure you want to delete this listing?"
-);
+const confirmed = await confirm({
+  title: "Delete this listing?",
+  description: `Permanently delete "${product.title}" from the CampusConnect Marketplace? This cannot be undone.`,
+  confirmLabel: "Delete Listing",
+  cancelLabel: "Keep Listing",
+  tone: "destructive",
+});
 
 if (!confirmed) return;
 
 try {
   setDeleting(true);
 
-  const token = localStorage.getItem("access_token");
+  await fetchApi(`/marketplace/${product.id}`, {
+    method: "DELETE",
+  });
 
-  const response = await fetch(
-    `${API_URL}/marketplace/${product.id}`,
-    {
-      method: "DELETE",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    }
-  );
-
-  const data = await response.json();
-
-  if (!response.ok) {
-    throw new Error(
-      data.message || "Failed to delete listing"
-    );
-  }
-
+  toast.success("Listing deleted", product.title);
   router.push("/Marketplace");
   router.refresh();
 } catch (error) {
   console.error("Failed to delete listing:", error);
 
-  alert(
-    error instanceof Error
-      ? error.message
-      : "Failed to delete listing"
+  toast.error(
+    "Couldn't delete listing",
+    error instanceof Error ? error.message : "Failed to delete listing"
   );
 } finally {
   setDeleting(false);
@@ -157,34 +205,22 @@ if (!product) return;
 try {
   setSaving(true);
 
-  const token = localStorage.getItem("access_token");
-
-  const response = await fetch(
-    `${API_URL}/marketplace/${product.id}`,
+  const data = await fetchApi<MarketplaceListingDto>(
+    `/marketplace/${product.id}`,
     {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        title: editData.title,
-        price: Number(editData.price),
-        category: editData.category,
-        condition: editData.condition,
-        location: editData.location,
-        description: editData.description,
-      }),
-    }
-  );
-
-  const data = await response.json();
-
-  if (!response.ok) {
-    throw new Error(
-      data.message || "Failed to update listing"
-    );
-  }
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      title: editData.title,
+      price: Number(editData.price),
+      category: editData.category,
+      condition: editData.condition,
+      location: editData.location,
+      description: editData.description,
+    }),
+  });
 
   setProduct({
     ...product,
@@ -194,17 +230,17 @@ try {
     condition: data.condition,
     location: data.location,
     description: data.description,
-    image: data.image || "/placeholder.jpg",
+    image: data.image || "/placeholder.svg",
   });
 
+  toast.success("Listing updated", data.title);
   setEditing(false);
 } catch (error) {
   console.error("Failed to update listing:", error);
 
-  alert(
-    error instanceof Error
-      ? error.message
-      : "Failed to update listing"
+  toast.error(
+    "Couldn't update listing",
+    error instanceof Error ? error.message : "Failed to update listing"
   );
 } finally {
   setSaving(false);
@@ -225,7 +261,7 @@ addToCart(
     category: product.category,
     condition: product.condition,
     location: product.location,
-    image: product.image,
+    image: product.image || "/placeholder.svg",
   },
   quantity
 );
@@ -240,7 +276,26 @@ setTimeout(() => {
 };
 
 if (loading) {
-return ( <main className="flex min-h-screen items-center justify-center bg-gray-50 px-4"> <p className="text-gray-500">Loading product...</p> </main>
+return (
+  <main className="min-h-screen bg-gray-50 px-4 py-8 md:px-8 lg:px-16">
+    <div className="mx-auto max-w-6xl">
+      <DetailSkeleton />
+    </div>
+  </main>
+);
+}
+
+if (error) {
+return (
+  <main className="min-h-screen bg-gray-50 px-4 py-8 md:px-8 lg:px-16">
+    <div className="mx-auto max-w-4xl">
+      <ErrorState
+        title="Could not load product"
+        message={error}
+        onRetry={loadProduct}
+      />
+    </div>
+  </main>
 );
 }
 
@@ -249,12 +304,9 @@ return ( <main className="flex min-h-screen items-center justify-center bg-gray-
 Product not found </h1>
 
 
-      <Link
-        href="/Marketplace"
-        className="mt-4 inline-block rounded-xl bg-black px-5 py-3 text-white"
-      >
+      <ButtonLink href="/Marketplace" variant="primary" size="md" className="mt-4">
         Back to Marketplace
-      </Link>
+      </ButtonLink>
     </div>
   </main>
 );
@@ -262,20 +314,20 @@ Product not found </h1>
 
 }
 
-return ( <main className="min-h-screen bg-gray-50 px-4 py-8 md:px-8 lg:px-16"> <div className="mx-auto max-w-6xl"> <Link
+return ( <main className="min-h-screen bg-[#f6f3ec] px-4 py-8 md:px-8 lg:px-16"> <div className="mx-auto max-w-6xl"> <Link
        href="/Marketplace"
-       className="mb-6 inline-block text-sm font-medium text-gray-600 hover:text-black"
+       className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-[#57544d] hover:text-[#1b4332]"
      >
-← Back to Marketplace </Link>
+<ArrowLeftIcon size={16} /> Back to Marketplace </Link>
 
 
-    <div className="grid overflow-hidden rounded-2xl bg-white shadow-sm md:grid-cols-2">
+    <div className="grid overflow-hidden rounded-xl border border-[#ddd6c7] bg-[#fffdf9] md:grid-cols-2">
       <div className="relative h-[350px] md:h-[550px]">
-        <Image
+        <ListingImage
           src={product.image}
           alt={product.title}
-          fill
-          className="object-cover"
+          sizes="(max-width: 768px) 100vw, 50vw"
+          priority
         />
       </div>
 
@@ -406,51 +458,57 @@ return ( <main className="min-h-screen bg-gray-50 px-4 py-8 md:px-8 lg:px-16"> <
               </div>
 
               <div className="flex gap-3 pt-2">
-                <button
+                <Button
+                  variant="primary"
+                  size="md"
+                  loading={saving}
+                  loadingLabel="Saving..."
                   onClick={handleEdit}
-                  disabled={saving}
-                  className="flex-1 rounded-xl bg-black py-3 font-medium text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="flex-1"
                 >
-                  {saving ? "Saving..." : "Save Changes"}
-                </button>
+                  Save Changes
+                </Button>
 
-                <button
+                <Button
+                  variant="secondary"
+                  size="md"
                   onClick={() => setEditing(false)}
                   disabled={saving}
-                  className="flex-1 rounded-xl border border-gray-300 py-3 font-medium text-gray-700 transition hover:bg-gray-100"
+                  className="flex-1"
                 >
                   Cancel
-                </button>
+                </Button>
               </div>
             </div>
           </>
         ) : (
           <>
             <div className="mb-4 flex items-center justify-between">
-              <span className="rounded-full bg-gray-100 px-4 py-2 text-sm font-medium text-gray-600">
+              <span className="rounded-md bg-[#ede8dc] px-3 py-1 font-mono text-xs font-medium text-[#181815]">
                 {product.category}
               </span>
 
-              <span className="text-sm text-gray-500">
+              <span className="font-mono text-xs text-[#7a756b]">
                 {product.condition}
               </span>
             </div>
 
-            <h1 className="text-3xl font-bold text-gray-900 md:text-4xl">
+            <h1 className="font-display text-3xl font-semibold text-[#181815] md:text-4xl">
               {product.title}
             </h1>
 
-            <p className="mt-4 text-3xl font-bold text-gray-900">
-              ₦{product.price.toLocaleString()}
+            <p className="mt-4 font-mono text-3xl font-semibold text-[#1b4332]">
+              {formatNaira(product.price)}
             </p>
 
-            <div className="mt-6 border-t border-gray-100 pt-6">
-              <p className="text-sm font-medium text-gray-500">
+            <div className="mt-6 border-t border-[#ede8dc] pt-6">
+              <p className="font-mono text-xs uppercase tracking-wider text-[#7a756b]">
                 Location
               </p>
 
-              <p className="mt-1 text-gray-900">
-                📍 {product.location}
+              <p className="mt-1.5 flex items-center gap-1.5 text-sm font-medium text-[#181815]">
+                <PinIcon size={15} className="text-[#7a756b]" />
+                {product.location}
               </p>
             </div>
 
@@ -465,82 +523,80 @@ return ( <main className="min-h-screen bg-gray-50 px-4 py-8 md:px-8 lg:px-16"> <
             </div>
 
             {canManage && (
-              <div className="mb-3 mt-6 flex gap-3 border-t border-gray-100 pt-6">
-                <button
+              <div className="mb-3 mt-6 flex gap-3 border-t border-[var(--border-rule)] pt-6">
+                <Button
+                  variant="secondary"
+                  size="md"
                   onClick={() => setEditing(true)}
-                  className="flex-1 rounded-xl border border-gray-300 py-3 font-medium text-gray-700 transition hover:bg-gray-100"
+                  className="flex-1"
                 >
-                  Edit
-                </button>
+                  <PencilIcon size={15} />
+                  <span>Edit Listing</span>
+                </Button>
 
-                <button
+                <Button
+                  variant="destructive"
+                  size="md"
+                  loading={deleting}
+                  loadingLabel="Deleting..."
                   onClick={handleDelete}
-                  disabled={deleting}
-                  className="flex-1 rounded-xl bg-red-600 py-3 font-medium text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="flex-1"
                 >
-                  {deleting ? "Deleting..." : "Delete"}
-                </button>
+                  <TrashIcon size={15} />
+                  <span>Delete</span>
+                </Button>
               </div>
             )}
 
-            <div className="mt-6 border-t border-gray-100 pt-6">
-              <p className="mb-3 text-sm font-medium text-gray-500">
+            <div className="mt-6 border-t border-[var(--border-rule)] pt-6">
+              <p className="mb-3 text-sm font-semibold text-[var(--ink-secondary)]">
                 Quantity
               </p>
 
-              <div className="flex w-fit items-center rounded-xl border border-gray-300">
-                <button
-                  onClick={() =>
-                    setQuantity((current) =>
-                      Math.max(1, current - 1)
-                    )
-                  }
-                  className="px-5 py-3 text-xl font-medium text-gray-700 transition hover:bg-gray-100"
-                >
-                  −
-                </button>
+              <QuantityStepper
+                value={quantity}
+                min={1}
+                max={20}
+                itemLabel={product.title}
+                onDecrease={() =>
+                  setQuantity((current) => Math.max(1, current - 1))
+                }
+                onIncrease={() =>
+                  setQuantity((current) => Math.min(20, current + 1))
+                }
+              />
 
-                <span className="min-w-12 text-center text-lg font-semibold text-gray-900">
-                  {quantity}
-                </span>
-
-                <button
-                  onClick={() =>
-                    setQuantity((current) => current + 1)
-                  }
-                  className="px-5 py-3 text-xl font-medium text-gray-700 transition hover:bg-gray-100"
-                >
-                  +
-                </button>
-              </div>
-
-              <p className="mt-3 text-sm text-gray-500">
+              <p className="mt-3 text-sm text-[var(--ink-secondary)]">
                 Total:{" "}
-                <span className="font-semibold text-gray-900">
-                  ₦
-                  {(
-                    product.price * quantity
-                  ).toLocaleString()}
+                <span className="font-mono font-bold text-[var(--ink-primary)]">
+                  {formatNaira(product.price * quantity)}
                 </span>
               </p>
             </div>
 
-            <button
+            <Button
+              variant={addedToCart ? "accent" : "primary"}
+              size="lg"
+              fullWidth
               onClick={handleAddToCart}
-              className={`mt-6 w-full rounded-xl py-4 font-medium text-white transition ${
-                addedToCart
-                  ? "bg-green-600 hover:bg-green-600"
-                  : "bg-black hover:bg-gray-800"
-              }`}
+              className="mt-6"
             >
-              {addedToCart
-                ? `✓ Added ${quantity} ${
-                    quantity === 1 ? "Item" : "Items"
-                  } to Cart`
-                : `Add ${quantity} ${
-                    quantity === 1 ? "Item" : "Items"
-                  } to Cart`}
-            </button>
+              {addedToCart ? (
+                <>
+                  <CheckIcon size={16} />
+                  <span>
+                    Packed {quantity} {quantity === 1 ? "Item" : "Items"} in Bag
+                  </span>
+                </>
+              ) : (
+                <>
+                  <CartIcon size={16} />
+                  <span>
+                    Add {quantity} {quantity === 1 ? "Item" : "Items"} to Bag
+                  </span>
+                </>
+              )}
+            </Button>
           </>
         )}
       </div>

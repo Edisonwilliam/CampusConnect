@@ -1,49 +1,34 @@
 "use client";
 
 import Link from "next/link";
+import { ButtonLink } from "../../components/Button";
+import { CheckIcon } from "../../components/Icons";
 
 const RegisterSuccess = () => {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
-      <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-8 text-center shadow-sm">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-green-100">
-          <svg
-            width="32"
-            height="32"
-            viewBox="0 0 24 24"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <path
-              d="M5 12.5L9.5 17L19 7.5"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+    <main className="flex min-h-screen items-center justify-center bg-[#f6f3ec] px-4">
+      <div className="w-full max-w-md rounded-xl border border-[#ddd6c7] bg-[#fffdf9] p-8 text-center">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-lg border-2 border-[var(--ink-navy)] bg-[var(--ink-chalkboard)] text-[var(--bg-surface)] shadow-[2px_2px_0_0_var(--ink-navy)]">
+          <CheckIcon size={24} />
         </div>
 
-        <h1 className="mt-6 text-3xl font-bold text-gray-900">
-          Account created!
+        <h1 className="font-display mt-6 text-3xl font-semibold text-[#181815]">
+          Check your inbox
         </h1>
 
-        <p className="mt-3 text-gray-500">
-          Your Campus Connect account has been created
-          successfully. You can now log in and start
-          connecting with your campus community.
+        <p className="mt-3 text-sm leading-6 text-[#57544d]">
+          If your email address is eligible, we&apos;ve sent a verification link
+          to activate your CampusConnect account. Please verify your email
+          before logging in.
         </p>
 
-        <Link
-          href="/login"
-          className="mt-8 block w-full rounded-xl bg-black px-6 py-3.5 font-medium text-white transition hover:bg-gray-800"
-        >
+        <ButtonLink href="/login" variant="primary" size="lg" fullWidth className="mt-8">
           Continue to Login
-        </Link>
+        </ButtonLink>
 
         <Link
           href="/"
-          className="mt-4 block text-sm font-medium text-gray-500 hover:text-black"
+          className="mt-4 block text-sm font-medium text-[#57544d] hover:text-[#181815]"
         >
           Back to Home
         </Link>

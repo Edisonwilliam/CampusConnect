@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -7,35 +6,34 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Inject } from '@nestjs/common';
 
 import { Accommodation } from './accommodation.entity';
 import { User } from '../users/user.entity';
 import { CreateAccommodationDto } from './dto/create-accommodation.dto';
 import { UpdateAccommodationDto } from './dto/update-accommodation.dto';
+import { CloudinaryService } from '../cloudinary/cloudinary.service';
 
 @Injectable()
 export class AccommodationService {
   constructor(
     @InjectRepository(Accommodation)
     private readonly accommodationRepository: Repository<Accommodation>,
-
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
-
-    @Inject('CLOUDINARY')
-    private readonly cloudinary: any,
+    private readonly cloudinaryService: CloudinaryService,
   ) {}
+
+  private toPublicAccommodation(item: Accommodation) {
+    const { imagePublicId: _imagePublicId, ...rest } = item;
+    return rest;
+  }
 
   async create(
     createAccommodationDto: CreateAccommodationDto,
     userId: number,
     file?: Express.Multer.File,
   ) {
-    const user = await this.userRepository.findOneBy({
-      id: userId,
-    });
-
+    const user = await this.userRepository.findOneBy({ id: userId });
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
@@ -44,73 +42,44 @@ export class AccommodationService {
     let imagePublicId: string | undefined;
 
     if (file) {
-      try {
-        const result = await new Promise<any>((resolve, reject) => {
-          const uploadStream = this.cloudinary.uploader.upload_stream(
-            {
-              folder: 'campusconnect/accommodation',
-              resource_type: 'image',
-            },
-            (error: any, result: any) => {
-              if (error) {
-                reject(error);
-              } else if (result) {
-                resolve(result);
-              } else {
-                reject(new Error('Cloudinary returned no result'));
-              }
-            },
-          );
-
-          uploadStream.end(file.buffer);
-        });
-
-        imageUrl = result.secure_url;
-        imagePublicId = result.public_id;
-      } catch (error: unknown) {
-        const errorMessage =
-          error instanceof Error ? error.message : 'Unknown error';
-
-        throw new BadRequestException(
-          `Image upload failed: ${errorMessage}`,
-        );
-      }
+      const uploaded = await this.cloudinaryService.uploadImage(
+        file,
+        'campusconnect/accommodation',
+      );
+      imageUrl = uploaded.url;
+      imagePublicId = uploaded.publicId;
     }
 
     const accommodation = this.accommodationRepository.create({
-      title: createAccommodationDto.title,
-      description: createAccommodationDto.description,
+      title: createAccommodationDto.title.trim(),
+      description: createAccommodationDto.description.trim(),
       price: String(createAccommodationDto.price),
-      type: createAccommodationDto.type,
-      location: createAccommodationDto.location,
-      contact: createAccommodationDto.contact,
+      type: createAccommodationDto.type.trim(),
+      location: createAccommodationDto.location.trim(),
+      contact: createAccommodationDto.contact.trim(),
       image: imageUrl,
       ...(imagePublicId ? { imagePublicId } : {}),
       ownerId: user.id,
       ownerName: `${user.firstName} ${user.lastName}`,
     });
 
-    return this.accommodationRepository.save(accommodation);
+    const saved = await this.accommodationRepository.save(accommodation);
+    return this.toPublicAccommodation(saved);
   }
 
   async findAll() {
-    return this.accommodationRepository.find({
-      order: {
-        createdAt: 'DESC',
-      },
+    const items = await this.accommodationRepository.find({
+      order: { createdAt: 'DESC' },
     });
+    return items.map((item) => this.toPublicAccommodation(item));
   }
 
   async findOne(id: number) {
-    const accommodation = await this.accommodationRepository.findOneBy({
-      id,
-    });
-
+    const accommodation = await this.accommodationRepository.findOneBy({ id });
     if (!accommodation) {
       throw new NotFoundException('Accommodation not found');
     }
-
-    return accommodation;
+    return this.toPublicAccommodation(accommodation);
   }
 
   async update(
@@ -120,7 +89,10 @@ export class AccommodationService {
     role: string,
     file?: Express.Multer.File,
   ) {
-    const accommodation = await this.findOne(id);
+    const accommodation = await this.accommodationRepository.findOneBy({ id });
+    if (!accommodation) {
+      throw new NotFoundException('Accommodation not found');
+    }
 
     if (role !== 'admin' && accommodation.ownerId !== userId) {
       throw new ForbiddenException(
@@ -128,72 +100,44 @@ export class AccommodationService {
       );
     }
 
-    let imageUrl: string | undefined;
-    let imagePublicId: string | undefined;
-
     if (file) {
-      try {
-        if (accommodation.imagePublicId) {
-          try {
-            await this.cloudinary.uploader.destroy(
-              accommodation.imagePublicId,
-            );
-          } catch (deleteError: unknown) {
-            console.error(
-              'Failed to delete old image:',
-              deleteError,
-            );
-          }
-        }
-
-        const result = await new Promise<any>((resolve, reject) => {
-          const uploadStream = this.cloudinary.uploader.upload_stream(
-            {
-              folder: 'campusconnect/accommodation',
-              resource_type: 'image',
-            },
-            (error: any, result: any) => {
-              if (error) {
-                reject(error);
-              } else if (result) {
-                resolve(result);
-              } else {
-                reject(new Error('Cloudinary returned no result'));
-              }
-            },
-          );
-
-          uploadStream.end(file.buffer);
-        });
-
-        imageUrl = result.secure_url;
-        imagePublicId = result.public_id;
-      } catch (error: unknown) {
-        const errorMessage =
-          error instanceof Error ? error.message : 'Unknown error';
-
-        throw new BadRequestException(
-          `Image upload failed: ${errorMessage}`,
-        );
-      }
+      const uploaded = await this.cloudinaryService.uploadImage(
+        file,
+        'campusconnect/accommodation',
+      );
+      await this.cloudinaryService.deleteImage(accommodation.imagePublicId);
+      accommodation.image = uploaded.url;
+      accommodation.imagePublicId = uploaded.publicId;
     }
 
-    Object.assign(accommodation, updateAccommodationDto);
-
+    if (updateAccommodationDto.title !== undefined) {
+      accommodation.title = updateAccommodationDto.title.trim();
+    }
+    if (updateAccommodationDto.description !== undefined) {
+      accommodation.description = updateAccommodationDto.description.trim();
+    }
     if (updateAccommodationDto.price !== undefined) {
       accommodation.price = String(updateAccommodationDto.price);
     }
-
-    if (imageUrl && imagePublicId) {
-      accommodation.image = imageUrl;
-      accommodation.imagePublicId = imagePublicId;
+    if (updateAccommodationDto.type !== undefined) {
+      accommodation.type = updateAccommodationDto.type.trim();
+    }
+    if (updateAccommodationDto.location !== undefined) {
+      accommodation.location = updateAccommodationDto.location.trim();
+    }
+    if (updateAccommodationDto.contact !== undefined) {
+      accommodation.contact = updateAccommodationDto.contact.trim();
     }
 
-    return this.accommodationRepository.save(accommodation);
+    const saved = await this.accommodationRepository.save(accommodation);
+    return this.toPublicAccommodation(saved);
   }
 
   async remove(id: number, userId: number, role: string) {
-    const accommodation = await this.findOne(id);
+    const accommodation = await this.accommodationRepository.findOneBy({ id });
+    if (!accommodation) {
+      throw new NotFoundException('Accommodation not found');
+    }
 
     if (role !== 'admin' && accommodation.ownerId !== userId) {
       throw new ForbiddenException(
@@ -201,19 +145,7 @@ export class AccommodationService {
       );
     }
 
-    if (accommodation.imagePublicId) {
-      try {
-        await this.cloudinary.uploader.destroy(
-          accommodation.imagePublicId,
-        );
-      } catch (error: unknown) {
-        console.error(
-          'Failed to delete image from Cloudinary:',
-          error,
-        );
-      }
-    }
-
+    await this.cloudinaryService.deleteImage(accommodation.imagePublicId);
     await this.accommodationRepository.delete(id);
 
     return {

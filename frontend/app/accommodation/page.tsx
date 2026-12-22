@@ -1,12 +1,44 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useState } from "react";
+import Image from "next/image";
+import { useCallback, useEffect, useState } from "react";
+import { useAuth } from "../components/AuthProvider";
+import { useToast } from "../components/ToastProvider";
+import { Button, ButtonLink } from "../components/Button";
+import ListingImage from "../components/ListingImage";
+import {
+  CameraIcon,
+  CloseIcon,
+  PinIcon,
+  PlusIcon,
+  SearchIcon,
+  TrashIcon,
+} from "../components/Icons";
+import {
+  EmptyState,
+  ErrorState,
+  ListingGridSkeleton,
+} from "../components/StateViews";
+import { fetchApi } from "../lib/api";
+import { formatNaira } from "../lib/format";
 
 type Accommodation = {
   id: number;
   title: string;
   price: number;
+  type: string;
+  location: string;
+  image?: string;
+  description: string;
+  contact: string;
+  ownerId: number;
+  ownerName: string;
+};
+
+type AccommodationDto = {
+  id: number;
+  title: string;
+  price: number | string;
   type: string;
   location: string;
   image?: string;
@@ -25,13 +57,17 @@ const accommodationTypes = [
 ];
 
 const Accommodation = () => {
+  const { isAuthenticated } = useAuth();
+  const toast = useToast();
   const [accommodations, setAccommodations] = useState<
     Accommodation[]
   >([]);
+  const [submitting, setSubmitting] = useState(false);
 
   const [selectedType, setSelectedType] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const [showForm, setShowForm] = useState(false);
 
@@ -45,51 +81,72 @@ const Accommodation = () => {
     image: null as File | null,
   });
 
-  const API_URL = process.env.NEXT_PUBLIC_API_URL;
-
   const [imagePreview, setImagePreview] = useState("");
 
+  const formatAccommodations = useCallback(
+    (data: AccommodationDto[]): Accommodation[] =>
+      data.map((item) => ({
+        id: item.id,
+        title: item.title,
+        price: Number(item.price),
+        type: item.type,
+        location: item.location,
+        image: item.image,
+        description: item.description,
+        contact: item.contact,
+        ownerId: item.ownerId,
+        ownerName: item.ownerName,
+      })),
+    []
+  );
+
+  const loadAccommodations = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await fetchApi<AccommodationDto[]>("/accommodation", {
+        cache: "no-store",
+      });
+      setAccommodations(formatAccommodations(data));
+    } catch (err) {
+      console.error("Failed to load accommodations:", err);
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load accommodation listings."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [formatAccommodations]);
+
   useEffect(() => {
-    const loadAccommodations = async () => {
-      try {
-        const response = await fetch(
-          `${API_URL}/accommodation`
+    const controller = new AbortController();
+    fetchApi<AccommodationDto[]>("/accommodation", {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then((data) => {
+        setAccommodations(formatAccommodations(data));
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        console.error("Failed to load accommodations:", err);
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load accommodation listings."
         );
-
-        if (!response.ok) {
-          throw new Error("Failed to fetch accommodations");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
         }
-
-        const data = await response.json();
-
-        const formattedAccommodations = data.map(
-          (item: any) => ({
-            id: item.id,
-            title: item.title,
-            price: Number(item.price),
-            type: item.type,
-            location: item.location,
-           image: item.image,
-            description: item.description,
-            contact: item.contact,
-            ownerId: item.ownerId,
-            ownerName: item.ownerName,
-          })
-        );
-
-        setAccommodations(formattedAccommodations);
-      } catch (error) {
-        console.error(
-          "Failed to load accommodations:",
-          error
-        );
-      } finally {
-        setLoading(false);
-      }
+      });
+    return () => {
+      controller.abort();
     };
-
-    loadAccommodations();
-  }, []);
+  }, [formatAccommodations]);
 
   const filteredAccommodations = accommodations.filter(
     (item) => {
@@ -131,12 +188,12 @@ const Accommodation = () => {
     if (!file) return;
 
     if (!file.type.startsWith("image/")) {
-      alert("Please select an image file.");
+      toast.warning("Invalid file", "Please select a PNG, JPG, or WEBP image.", "acc-img-type");
       return;
     }
 
     if (file.size > 5 * 1024 * 1024) {
-      alert("Image size must be less than 5MB.");
+      toast.warning("File too large", "Image size must be less than 5MB.", "acc-img-size");
       return;
     }
 
@@ -162,14 +219,12 @@ const Accommodation = () => {
   ) => {
     e.preventDefault();
 
-    const token =
-      localStorage.getItem("access_token");
-
-    if (!token) {
-      alert("Please log in to list accommodation.");
+    if (!isAuthenticated) {
+      toast.warning("Sign in required", "Please log in to list accommodation.", "acc-auth");
       return;
     }
 
+    setSubmitting(true);
     try {
       const data = new FormData();
 
@@ -184,25 +239,10 @@ const Accommodation = () => {
         data.append("image", formData.image);
       }
 
-      const response = await fetch(
-        `${API_URL}/accommodation`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-          body: data,
-        }
-      );
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          result.message ||
-            "Failed to create accommodation"
-        );
-      }
+      const result = await fetchApi<AccommodationDto>("/accommodation", {
+        method: "POST",
+        body: data,
+      });
 
       const newAccommodation: Accommodation = {
         id: result.id,
@@ -236,93 +276,101 @@ const Accommodation = () => {
       setShowForm(false);
       setSelectedType("All");
 
-      alert("Accommodation listed successfully!");
+      toast.success("Accommodation listed!", newAccommodation.title);
     } catch (error) {
       console.error(error);
 
-      alert(
-        error instanceof Error
-          ? error.message
-          : "Something went wrong"
+      toast.error(
+        "Couldn't list accommodation",
+        error instanceof Error ? error.message : "Something went wrong."
       );
+    } finally {
+      setSubmitting(false);
     }
   };
 
   return (
-    <main className="min-h-screen bg-gray-50 px-4 py-8 md:px-8 lg:px-16">
+    <main className="min-h-screen bg-[#f6f3ec] px-4 py-10 md:px-8 lg:px-16">
       <div className="mx-auto max-w-7xl">
 
         {/* Header */}
-        <section className="mb-8">
-          <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
+        <section className="mb-8 border-b border-[#ddd6c7] pb-6">
+          <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
 
             <div>
-              <h1 className="text-3xl font-bold text-gray-900 md:text-4xl">
+              <p className="font-mono text-xs uppercase tracking-widest text-[#c85a17]">
+                Section B
+              </p>
+              <h1 className="font-display mt-2 text-3xl font-semibold text-[#181815] md:text-4xl">
                 Accommodation
               </h1>
 
-              <p className="mt-2 max-w-xl text-gray-500">
+              <p className="mt-2 max-w-xl text-sm text-[#57544d]">
                 Find affordable accommodation around your campus.
               </p>
             </div>
 
-            <button
+            <Button
+              variant="primary"
+              size="md"
               onClick={() => setShowForm(true)}
-              className="w-fit rounded-xl bg-black px-6 py-3 font-medium text-white transition hover:bg-gray-800"
             >
-              + List Accommodation
-            </button>
+              <PlusIcon size={16} />
+              <span>List Accommodation</span>
+            </Button>
 
           </div>
         </section>
 
         {/* Search */}
-        <section className="mb-7">
+        <section className="mb-6">
           <div className="relative">
+            <label htmlFor="accommodation-search" className="sr-only">
+              Search accommodation
+            </label>
             <input
+              id="accommodation-search"
               type="text"
               placeholder="Search by location, hostel or apartment..."
               value={searchQuery}
               onChange={(e) =>
                 setSearchQuery(e.target.value)
               }
-              className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 pl-11 outline-none focus:border-black"
+              className="w-full rounded-lg border border-[#ddd6c7] bg-[#fffdf9] py-3 pl-11 pr-4 text-sm text-[#181815] placeholder:text-[#7a756b] focus:border-[#1b4332] focus:outline-none"
             />
 
-            <span className="absolute left-4 top-1/2 -translate-y-1/2 text-lg text-gray-400">
-              🔍
+            <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#7a756b]">
+              <SearchIcon size={18} />
             </span>
           </div>
         </section>
 
         {/* Accommodation Types */}
-        <section className="mb-10">
-          <div className="flex gap-3 overflow-x-auto pb-2">
+        <section className="mb-8">
+          <div className="flex gap-2 overflow-x-auto pb-2">
             {accommodationTypes.map((type) => (
-              <button
+              <Button
                 key={type}
+                variant={selectedType === type ? "accent" : "secondary"}
+                size="sm"
                 onClick={() => setSelectedType(type)}
-                className={`whitespace-nowrap rounded-full px-5 py-2.5 text-sm font-medium transition ${
-                  selectedType === type
-                    ? "bg-black text-white"
-                    : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-100"
-                }`}
+                className="whitespace-nowrap"
               >
                 {type}
-              </button>
+              </Button>
             ))}
           </div>
         </section>
 
         {/* Listings Header */}
         <section className="mb-5">
-          <h2 className="text-xl font-bold text-gray-900">
+          <h2 className="font-display text-xl font-semibold text-[#181815]">
             {selectedType === "All"
               ? "Available Accommodation"
               : `${selectedType} Accommodation`}
           </h2>
 
-          <p className="mt-1 text-sm text-gray-500">
+          <p className="mt-1 font-mono text-xs text-[#7a756b]">
             {filteredAccommodations.length}{" "}
             {filteredAccommodations.length === 1
               ? "listing"
@@ -334,70 +382,95 @@ const Accommodation = () => {
         {/* Listings */}
         <section>
           {loading ? (
-            <div className="flex min-h-60 items-center justify-center">
-              <p className="text-gray-500">
-                Loading accommodation...
-              </p>
-            </div>
+            <ListingGridSkeleton
+              count={6}
+              columns="grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3"
+            />
+          ) : error ? (
+            <ErrorState
+              title="Could not load accommodations"
+              message={error}
+              onRetry={loadAccommodations}
+            />
           ) : filteredAccommodations.length > 0 ? (
             <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
 
               {filteredAccommodations.map((item) => (
-                <div
+                <article
                   key={item.id}
-                  className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-md"
+                  className="overflow-hidden rounded-xl border border-[#ddd6c7] bg-[#fffdf9] transition-colors hover:border-[#1b4332]"
                 >
 
                   <div className="relative h-56 w-full">
-                    <img
+                    <ListingImage
                       src={item.image}
                       alt={item.title}
-                      className="h-full w-full object-cover"
+                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
                     />
                   </div>
 
                   <div className="p-5">
 
                     <div className="mb-3 flex items-center justify-between">
-                      <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-600">
+                      <span className="rounded-md bg-[#ede8dc] px-2.5 py-1 font-mono text-[11px] font-medium text-[#181815]">
                         {item.type}
                       </span>
                     </div>
 
-                    <h3 className="text-lg font-semibold text-gray-900">
+                    <h3 className="font-display text-lg font-semibold text-[#181815]">
                       {item.title}
                     </h3>
 
-                    <p className="mt-2 text-xl font-bold text-gray-900">
-                      ₦{item.price.toLocaleString()}
-                      <span className="text-sm font-normal text-gray-500">
+                    <p className="mt-2 font-mono text-lg font-semibold text-[#1b4332]">
+                      {formatNaira(item.price)}
+                      <span className="font-sans text-xs font-normal text-[#7a756b]">
                         {" "}
                         / year
                       </span>
                     </p>
 
-                    <p className="mt-2 text-sm text-gray-500">
-                      📍 {item.location}
+                    <p className="mt-2 flex items-center gap-1.5 text-xs text-[#57544d]">
+                      <PinIcon size={14} className="shrink-0 text-[#7a756b]" />
+                      {item.location}
                     </p>
 
-                    <Link
+                    <ButtonLink
                       href={`/accommodation/${item.id}`}
-                      className="mt-5 block w-full rounded-xl bg-black py-3 text-center text-sm font-medium text-white transition hover:bg-gray-800"
+                      variant="primary"
+                      size="md"
+                      fullWidth
+                      className="mt-5"
                     >
                       View Details
-                    </Link>
+                    </ButtonLink>
 
                   </div>
-                </div>
+                </article>
               ))}
 
             </div>
           ) : (
-            <div className="flex min-h-60 items-center justify-center rounded-2xl border border-dashed border-gray-300 bg-white">
-              <p className="text-gray-500">
-                No accommodation found.
-              </p>
-            </div>
+            <EmptyState
+              title="No accommodation found"
+              description={
+                selectedType !== "All" || searchQuery
+                  ? "Try adjusting your search or filter."
+                  : "No accommodation options have been listed yet."
+              }
+              actionLabel={
+                selectedType !== "All" || searchQuery
+                  ? "Reset filters"
+                  : undefined
+              }
+              onAction={
+                selectedType !== "All" || searchQuery
+                  ? () => {
+                      setSelectedType("All");
+                      setSearchQuery("");
+                    }
+                  : undefined
+              }
+            />
           )}
         </section>
 
@@ -422,12 +495,14 @@ const Accommodation = () => {
                 </p>
               </div>
 
-              <button
+              <Button
+                variant="secondary"
+                size="iconSm"
+                aria-label="Close modal"
                 onClick={() => setShowForm(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-gray-100 text-gray-600 transition hover:bg-gray-200"
               >
-                ✕
-              </button>
+                <CloseIcon size={16} />
+              </Button>
 
             </div>
 
@@ -542,10 +617,10 @@ const Accommodation = () => {
                 </label>
 
                 {!imagePreview ? (
-                  <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-gray-300 bg-gray-50 px-6 py-10 transition hover:border-gray-400 hover:bg-gray-100">
+                  <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-[#c7beab] bg-[#f6f3ec] px-6 py-10 transition hover:border-[#1b4332]">
 
-                    <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-white text-2xl shadow-sm">
-                      📷
+                    <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-lg border border-[#ddd6c7] bg-[#fffdf9] text-[#1b4332]">
+                      <CameraIcon size={20} />
                     </div>
 
                     <p className="text-sm font-medium text-gray-700">
@@ -565,21 +640,25 @@ const Accommodation = () => {
 
                   </label>
                 ) : (
-                  <div className="relative overflow-hidden rounded-xl border border-gray-200">
+                  <div className="relative h-64 overflow-hidden rounded-xl border border-[#ddd6c7]">
 
-                    <img
+                    <Image
                       src={imagePreview}
                       alt="Selected accommodation"
-                      className="h-64 w-full object-cover"
+                      fill
+                      unoptimized
+                      className="object-cover"
                     />
 
-                    <button
-                      type="button"
+                    <Button
+                      variant="destructive"
+                      size="sm"
                       onClick={removeImage}
-                      className="absolute right-3 top-3 rounded-lg bg-black/70 px-3 py-2 text-sm font-medium text-white transition hover:bg-black"
+                      className="!absolute right-3 top-3"
                     >
-                      Remove
-                    </button>
+                      <TrashIcon size={14} />
+                      <span>Remove</span>
+                    </Button>
 
                   </div>
                 )}
@@ -604,22 +683,25 @@ const Accommodation = () => {
 
               {/* Buttons */}
               <div className="flex justify-end gap-3 pt-3">
-
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="md"
                   onClick={() => setShowForm(false)}
-                  className="rounded-xl border border-gray-200 px-5 py-3 font-medium text-gray-700 transition hover:bg-gray-100"
+                  disabled={submitting}
                 >
                   Cancel
-                </button>
+                </Button>
 
-                <button
+                <Button
                   type="submit"
-                  className="rounded-xl bg-black px-6 py-3 font-medium text-white transition hover:bg-gray-800"
+                  variant="primary"
+                  size="md"
+                  loading={submitting}
+                  loadingLabel="Posting..."
                 >
-                  List Accommodation
-                </button>
-
+                  <PlusIcon size={16} />
+                  <span>List Accommodation</span>
+                </Button>
               </div>
 
             </form>

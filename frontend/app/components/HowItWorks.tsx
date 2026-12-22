@@ -1,68 +1,55 @@
 const steps = [
   {
     number: "01",
-    title: "Create your account",
+    title: "Verify your student account",
     description:
-      "Sign up and create your student profile in just a few steps.",
+      "Register with your university, department, and level, then confirm your inbox link.",
   },
   {
     number: "02",
-    title: "Explore CampusConnect",
+    title: "Post or browse by campus gate",
     description:
-      "Browse accommodation, marketplace listings, services, and study groups.",
+      "Search marketplace gear, hostels, campus services, or course study groups by location.",
   },
   {
     number: "03",
-    title: "Connect and get things done",
+    title: "Pay or connect directly",
     description:
-      "Find what you need, connect with other students, and make campus life easier.",
+      "Complete marketplace orders through Stripe Checkout with tracked order history.",
   },
 ];
 
 const HowItWorks = () => {
   return (
-    <section className="bg-slate-950 py-20 sm:py-24">
-      <div className="mx-auto max-w-7xl px-5 sm:px-6 lg:px-8">
-        {/* Section Header */}
-        <div className="mx-auto max-w-2xl text-center">
-          <p className="text-sm font-semibold uppercase tracking-widest text-blue-400">
-            How it works
-          </p>
-
-          <h2 className="mt-3 text-3xl font-bold tracking-tight text-white sm:text-4xl">
-            Simple from the start.
-          </h2>
-
-          <p className="mt-5 text-base leading-7 text-slate-400 sm:text-lg">
-            Everything is designed to help you spend less time searching and
-            more time getting things done.
+    <section className="bg-[#181815] py-16 text-[#fffdf9] sm:py-20">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="flex flex-col justify-between gap-4 border-b border-white/15 pb-6 md:flex-row md:items-end">
+          <div>
+            <p className="font-mono text-xs uppercase tracking-widest text-[#e59866]">
+              Workflow
+            </p>
+            <h2 className="font-display mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
+              Three steps from search to handoff
+            </h2>
+          </div>
+          <p className="max-w-md text-sm leading-6 text-[#b8b3a8]">
+            No middlemen markup on listings—just structured student posts and
+            verified checkout.
           </p>
         </div>
 
-        {/* Steps */}
-        <div className="mt-14 grid gap-10 md:grid-cols-3 md:gap-8">
-          {steps.map((step, index) => (
-            <div key={step.number} className="relative">
-              {/* Connector */}
-              {index < steps.length - 1 && (
-                <div className="absolute left-12 top-6 hidden h-px w-[calc(100%-3rem)] bg-white/10 md:block" />
-              )}
-
-              <div className="relative">
-                {/* Step Number */}
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-600 text-sm font-bold text-white">
-                  {step.number}
-                </div>
-
-                {/* Content */}
-                <h3 className="mt-7 text-xl font-bold text-white">
-                  {step.title}
-                </h3>
-
-                <p className="mt-3 max-w-sm text-sm leading-7 text-slate-400">
-                  {step.description}
-                </p>
-              </div>
+        <div className="mt-10 grid gap-8 md:grid-cols-3">
+          {steps.map((step) => (
+            <div key={step.number} className="border-l border-white/15 pl-5">
+              <span className="font-mono text-sm font-semibold text-[#e59866]">
+                {step.number}
+              </span>
+              <h3 className="font-display mt-3 text-xl font-semibold text-[#fffdf9]">
+                {step.title}
+              </h3>
+              <p className="mt-2 text-sm leading-6 text-[#b8b3a8]">
+                {step.description}
+              </p>
             </div>
           ))}
         </div>
@@ -72,4 +59,3 @@ const HowItWorks = () => {
 };
 
 export default HowItWorks;
-

@@ -3,16 +3,13 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { useAuth } from ".././components/AuthProvider";
-
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+import { useAuth, User } from "../components/AuthProvider";
+import { Button, buttonClasses } from "../components/Button";
+import { API_URL, ApiError, fetchApi } from "../lib/api";
 
 const Login = () => {
   const router = useRouter();
-  const { login } = useAuth();
-
-  
+  const { setSessionUser } = useAuth();
 
   const [formData, setFormData] = useState({
     email: "",
@@ -20,10 +17,11 @@ const Login = () => {
   });
 
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const [resendMessage, setResendMessage] = useState<string | null>(null);
 
-  const handleChange = (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData({
       ...formData,
       [e.target.name]: e.target.value,
@@ -32,74 +30,75 @@ const Login = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-
     setLoading(true);
+    setError(null);
+    setNeedsVerification(false);
+    setResendMessage(null);
 
     try {
-      const response = await fetch(
-        `${API_URL}/auth/login`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(formData),
-        }
-      );
+      const data = await fetchApi<{ user: User }>("/auth/login", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(formData),
+      });
 
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data.message || "Login failed"
-        );
-      }
-
-      login(data.access_token, data.user);
-
+      setSessionUser(data.user);
       router.push("/");
-    } catch (error) {
-      console.error(error);
-
-      alert(
-        error instanceof Error
-          ? error.message
-          : "Something went wrong"
-      );
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 403) {
+        setNeedsVerification(true);
+      }
+      setError(err instanceof Error ? err.message : "Login failed");
     } finally {
       setLoading(false);
     }
   };
 
-    const handleGoogleLogin = () => {
-  window.location.href = `${API_URL}/auth/google`;
-    };
+  const handleResendVerification = async () => {
+    if (!formData.email) return;
+    setResendMessage(null);
+    try {
+      const res = await fetchApi<{ message: string }>(
+        "/auth/resend-verification",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: formData.email }),
+        }
+      );
+      setResendMessage(res.message);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not resend verification email"
+      );
+    }
+  };
 
   return (
-    <main className="min-h-screen bg-gray-50 px-4 py-10">
+    <main className="min-h-screen bg-[#f6f3ec] px-4 py-12">
       <div className="mx-auto max-w-md">
         <div className="mb-8 text-center">
-          <Link
-            href="/"
-            className="text-2xl font-bold text-gray-900"
-          >
-            Campus Connect
+          <Link href="/" className="font-display text-2xl font-bold text-[#181815]">
+            CampusConnect
           </Link>
 
-          <h1 className="mt-8 text-3xl font-bold text-gray-900">
+          <h1 className="font-display mt-6 text-3xl font-semibold text-[#181815]">
             Welcome back
           </h1>
 
-          <p className="mt-2 text-gray-500">
-            Log in to continue to Campus Connect.
+          <p className="mt-2 text-sm text-[#57544d]">
+            Log in to manage your listings, orders, and study groups.
           </p>
         </div>
 
-        <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm md:p-8">
-          <button
-            type="button"
-            onClick={handleGoogleLogin}
-            className="flex w-full items-center justify-center gap-3 rounded-xl border border-gray-200 bg-white px-6 py-3.5 font-medium text-gray-700 transition hover:bg-gray-50"
+        <div className="rounded-xl border border-[#ddd6c7] bg-[#fffdf9] p-6 md:p-8">
+          <a
+            href={`${API_URL}/auth/google`}
+            className={buttonClasses({ variant: "secondary", size: "lg", fullWidth: true })}
           >
             <svg
               width="20"
@@ -107,6 +106,7 @@ const Login = () => {
               viewBox="0 0 24 24"
               fill="none"
               xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
             >
               <path
                 d="M21.805 12.23c0-.79-.065-1.56-.205-2.3H12v4.35h5.5a4.7 4.7 0 0 1-2.04 3.08v2.56h3.3c1.93-1.78 3.045-4.4 3.045-7.69Z"
@@ -125,24 +125,44 @@ const Login = () => {
                 fill="#EA4335"
               />
             </svg>
-
             Continue with Google
-          </button>
+          </a>
 
           <div className="my-6 flex items-center gap-4">
             <div className="h-px flex-1 bg-gray-200" />
-
-            <span className="text-sm text-gray-400">
-              OR
-            </span>
-
+            <span className="text-sm text-gray-400">OR</span>
             <div className="h-px flex-1 bg-gray-200" />
           </div>
 
-          <form
-            onSubmit={handleSubmit}
-            className="space-y-5"
-          >
+          {error && (
+            <div
+              role="alert"
+              className="mb-5 rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm text-red-700"
+            >
+              <p>{error}</p>
+              {needsVerification && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleResendVerification}
+                  className="mt-2 !px-0 underline"
+                >
+                  Resend verification email
+                </Button>
+              )}
+            </div>
+          )}
+
+          {resendMessage && (
+            <div
+              role="status"
+              className="mb-5 rounded-xl border border-green-200 bg-green-50 p-3.5 text-sm text-green-800"
+            >
+              {resendMessage}
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-5">
             <div>
               <label className="mb-2 block text-sm font-medium text-gray-700">
                 Email
@@ -165,12 +185,12 @@ const Login = () => {
                   Password
                 </label>
 
-                <button
-                  type="button"
-                  className="text-sm font-medium text-gray-500 hover:text-black"
+                <Link
+                  href="/forgot-password"
+                  className="text-sm font-medium text-gray-600 hover:text-black hover:underline"
                 >
                   Forgot password?
-                </button>
+                </Link>
               </div>
 
               <input
@@ -184,13 +204,16 @@ const Login = () => {
               />
             </div>
 
-            <button
+            <Button
               type="submit"
-              disabled={loading}
-              className="w-full rounded-xl bg-black px-6 py-3.5 font-medium text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-60"
+              variant="primary"
+              size="lg"
+              fullWidth
+              loading={loading}
+              loadingLabel="Signing in..."
             >
-              {loading ? "Logging in..." : "Log In"}
-            </button>
+              Sign in
+            </Button>
           </form>
 
           <p className="mt-6 text-center text-sm text-gray-500">

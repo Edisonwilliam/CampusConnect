@@ -1,143 +1,89 @@
 import Link from "next/link";
+import { ArrowRightIcon } from "./Icons";
 
-const features = [
+const sections = [
   {
-    number: "01",
+    code: "SEC. A",
     title: "Marketplace",
     description:
-      "Buy and sell items within your campus community without the hassle of searching everywhere.",
+      "Used laptops, engineering textbooks, dorm furniture, and gaming consoles sold directly by fellow students.",
     href: "/Marketplace",
-    label: "Buy & sell",
+    action: "Browse items",
   },
   {
-    number: "02",
+    code: "SEC. B",
     title: "Accommodation",
     description:
-      "Discover accommodation options around campus that match your needs, location, and budget.",
+      "Self-contains, shared rooms, and off-campus hostels listed with annual rent, gate proximity, and landlord contacts.",
     href: "/accommodation",
-    label: "Find a place",
+    action: "Compare rooms",
   },
   {
-    number: "03",
+    code: "SEC. C",
     title: "Campus Services",
     description:
-      "Find useful services offered by students and people within your campus community.",
+      "Hardware repair, graphic design, laundry pickup, and photography offered by student practitioners.",
     href: "/services",
-    label: "Discover services",
+    action: "Find a provider",
   },
   {
-    number: "04",
+    code: "SEC. D",
     title: "Study Groups",
     description:
-      "Find students with similar academic goals, join study groups, and learn together.",
+      "Course-specific reading circles with set meeting days, library locations, and live member rosters.",
     href: "/groups",
-    label: "Join a group",
+    action: "Join a group",
   },
 ];
 
 const WhatYouCanDo = () => {
   return (
-    <section className="bg-white py-24 sm:py-28">
-      <div className="mx-auto max-w-7xl px-5 sm:px-6 lg:px-8">
-        {/* Section heading */}
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-          <div className="max-w-2xl">
-            <p className="text-sm font-semibold uppercase tracking-[0.18em] text-blue-600">
-              CampusConnect
+    <section className="border-b border-[#ddd6c7] bg-[#fffdf9] py-16 sm:py-20">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="grid gap-10 lg:grid-cols-12">
+          <div className="lg:col-span-4">
+            <p className="font-mono text-xs uppercase tracking-widest text-[#c85a17]">
+              Index
             </p>
-
-            <h2 className="mt-3 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl lg:text-5xl">
-              Everything your campus needs,
-              <span className="block text-slate-400">
-                in one place.
-              </span>
+            <h2 className="font-display mt-3 text-3xl font-semibold tracking-tight text-[#181815] sm:text-4xl">
+              Four boards built around a semester.
             </h2>
+            <p className="mt-4 text-sm leading-6 text-[#57544d]">
+              Every post is tagged by category, campus location, and owner so
+              you never have to DM ten people just to find a price.
+            </p>
           </div>
 
-          <p className="max-w-md text-sm leading-7 text-slate-600 sm:text-base">
-            From finding a place to stay to connecting with other students,
-            CampusConnect brings useful campus experiences together in one
-            simple platform.
-          </p>
-        </div>
-
-        {/* Feature cards */}
-        <div className="mt-14 grid gap-5 md:grid-cols-2">
-          {features.map((feature) => (
-            <Link
-              key={feature.title}
-              href={feature.href}
-              className="group relative overflow-hidden rounded-3xl border border-slate-200 bg-slate-50 p-7 transition duration-300 hover:-translate-y-1 hover:border-slate-300 hover:bg-white hover:shadow-xl hover:shadow-slate-200/60 sm:p-8"
-            >
-              {/* Background number */}
-              <span className="pointer-events-none absolute -right-3 -top-8 text-[130px] font-black leading-none text-slate-100 transition duration-300 group-hover:text-blue-50">
-                {feature.number}
-              </span>
-
-              {/* Content */}
-              <div className="relative z-10">
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600">
-                    {feature.label}
-                  </span>
-
-                  <span className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition duration-300 group-hover:border-blue-600 group-hover:bg-blue-600 group-hover:text-white">
-                    <svg
-                      viewBox="0 0 20 20"
-                      fill="none"
-                      className="h-4 w-4"
-                    >
-                      <path
-                        d="M4 10H16M11 5L16 10L11 15"
-                        stroke="currentColor"
-                        strokeWidth="1.8"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  </span>
+          <div className="divide-y divide-[#ddd6c7] border-y border-[#ddd6c7] lg:col-span-8">
+            {sections.map((section) => (
+              <Link
+                key={section.code}
+                href={section.href}
+                className="group flex flex-col justify-between gap-4 py-6 transition-colors hover:bg-[#f6f3ec]/70 sm:flex-row sm:items-center sm:px-4"
+              >
+                <div className="max-w-xl">
+                  <div className="flex items-center gap-3">
+                    <span className="font-mono text-xs font-medium text-[#7a756b]">
+                      {section.code}
+                    </span>
+                    <h3 className="font-display text-xl font-semibold text-[#181815] group-hover:text-[#1b4332]">
+                      {section.title}
+                    </h3>
+                  </div>
+                  <p className="mt-1.5 text-sm leading-6 text-[#57544d]">
+                    {section.description}
+                  </p>
                 </div>
 
-                <h3 className="mt-12 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-                  {feature.title}
-                </h3>
-
-                <p className="mt-4 max-w-lg text-sm leading-7 text-slate-600 sm:text-base">
-                  {feature.description}
-                </p>
-
-                <div className="mt-8 flex items-center gap-2 text-sm font-semibold text-slate-900">
-                  Explore {feature.title}
-
-                  <span className="transition-transform duration-300 group-hover:translate-x-1">
-                    →
-                  </span>
-                </div>
-              </div>
-            </Link>
-          ))}
-        </div>
-
-        {/* Bottom statement */}
-        <div className="mt-8 rounded-3xl bg-slate-950 px-7 py-8 sm:px-10 sm:py-10">
-          <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
-            <div>
-              <p className="text-sm font-medium text-blue-400">
-                One platform. Multiple possibilities.
-              </p>
-
-              <h3 className="mt-2 text-xl font-bold text-white sm:text-2xl">
-                Make more of your campus experience.
-              </h3>
-            </div>
-
-            <Link
-              href="/register"
-              className="inline-flex w-fit items-center rounded-xl bg-white px-6 py-3 text-sm font-semibold text-slate-950 transition hover:bg-slate-100"
-            >
-              Get started
-              <span className="ml-2">→</span>
-            </Link>
+                <span className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-[#1b4332]">
+                  {section.action}
+                  <ArrowRightIcon
+                    size={15}
+                    className="transition-transform duration-150 group-hover:translate-x-0.5"
+                  />
+                </span>
+              </Link>
+            ))}
           </div>
         </div>
       </div>

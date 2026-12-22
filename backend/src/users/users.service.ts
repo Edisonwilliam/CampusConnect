@@ -1,7 +1,12 @@
-import { Injectable , NotFoundException, ConflictException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { User } from './user.entity';
+import * as bcrypt from 'bcrypt';
+import { SafeUser, User, sanitizeUser } from './user.entity';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 
@@ -12,53 +17,96 @@ export class UsersService {
     private readonly userRepository: Repository<User>,
   ) {}
 
-   async create(createUserDto: CreateUserDto) {
-  const existingUser = await this.userRepository.findOneBy({
-    email: createUserDto.email,
-  });
+  async create(createUserDto: CreateUserDto): Promise<SafeUser> {
+    const email = createUserDto.email.toLowerCase().trim();
+    const existingUser = await this.userRepository.findOneBy({ email });
 
-  if (existingUser) {
-    throw new ConflictException('Email already exists');
+    if (existingUser) {
+      throw new ConflictException('Email already exists');
+    }
+
+    const hashedPassword = createUserDto.password
+      ? await bcrypt.hash(createUserDto.password, 12)
+      : '';
+
+    const user = this.userRepository.create({
+      firstName: createUserDto.firstName.trim(),
+      lastName: createUserDto.lastName.trim(),
+      email,
+      password: hashedPassword,
+      phone: createUserDto.phone?.trim(),
+      school: createUserDto.school.trim(),
+      department: createUserDto.department.trim(),
+      level: createUserDto.level.trim(),
+      role: 'user',
+      emailVerified: true,
+    });
+
+    const saved = await this.userRepository.save(user);
+    return sanitizeUser(saved);
   }
 
-  const user = this.userRepository.create(createUserDto);
-
-  return this.userRepository.save(user);
-}
-
-  async findAll() {
-    return this.userRepository.find();
+  async findAll(): Promise<SafeUser[]> {
+    const users = await this.userRepository.find({
+      order: { createdAt: 'DESC' },
+    });
+    return users.map(sanitizeUser);
   }
 
-   async findOne(id: number) {
-  const user = await this.userRepository.findOneBy({ id });
+  async findOne(id: number): Promise<SafeUser> {
+    const user = await this.userRepository.findOneBy({ id });
 
-  if (!user) {
-    throw new NotFoundException('User not found');
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    return sanitizeUser(user);
   }
 
-  return user;
-}
-
-    async findByEmail(email: string) {
-  return this.userRepository.findOneBy({ email });
-}
-
-  async update(id: number, updateUserDto: UpdateUserDto) {
-    await this.userRepository.update(id, updateUserDto);
-
-    return this.userRepository.findOneBy({ id });
+  async findByEmail(email: string) {
+    return this.userRepository.findOneBy({
+      email: email.toLowerCase().trim(),
+    });
   }
 
-   async remove(id: number) {
-  const result = await this.userRepository.delete(id);
+  async update(id: number, updateUserDto: UpdateUserDto): Promise<SafeUser> {
+    const user = await this.userRepository.findOneBy({ id });
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
 
-  if (result.affected === 0) {
-    throw new NotFoundException('User not found');
+    if (updateUserDto.firstName !== undefined) {
+      user.firstName = updateUserDto.firstName.trim();
+    }
+    if (updateUserDto.lastName !== undefined) {
+      user.lastName = updateUserDto.lastName.trim();
+    }
+    if (updateUserDto.phone !== undefined) {
+      user.phone = updateUserDto.phone.trim();
+    }
+    if (updateUserDto.school !== undefined) {
+      user.school = updateUserDto.school.trim();
+    }
+    if (updateUserDto.department !== undefined) {
+      user.department = updateUserDto.department.trim();
+    }
+    if (updateUserDto.level !== undefined) {
+      user.level = updateUserDto.level.trim();
+    }
+
+    const saved = await this.userRepository.save(user);
+    return sanitizeUser(saved);
   }
 
-  return {
-    message: 'User deleted successfully',
-  };
-}
+  async remove(id: number) {
+    const result = await this.userRepository.delete(id);
+
+    if (result.affected === 0) {
+      throw new NotFoundException('User not found');
+    }
+
+    return {
+      message: 'User deleted successfully',
+    };
+  }
 }

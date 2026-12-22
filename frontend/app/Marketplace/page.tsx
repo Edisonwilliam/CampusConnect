@@ -1,10 +1,24 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Image from "next/image";
+import { useCallback, useEffect, useState } from "react";
+import { useAuth } from "../components/AuthProvider";
+import { useToast } from "../components/ToastProvider";
+import { Button } from "../components/Button";
 import ProductCard from "../components/ProductCard";
-import { getListings } from ".././lib/api";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+import { fetchApi, getListings, MarketplaceListingDto } from "../lib/api";
+import {
+  CameraIcon,
+  CloseIcon,
+  PlusIcon,
+  SearchIcon,
+  TrashIcon,
+} from "../components/Icons";
+import {
+  EmptyState,
+  ErrorState,
+  ListingGridSkeleton,
+} from "../components/StateViews";
 
 type Product = {
   id: number;
@@ -13,7 +27,7 @@ type Product = {
   category: string;
   condition: string;
   location: string;
-  image: string;
+  image?: string | null;
   description?: string;
 };
 
@@ -29,12 +43,16 @@ const categories = [
 
 
 const Marketplace = () => {
+  const { isAuthenticated } = useAuth();
+  const toast = useToast();
   const [products, setProducts] = useState<Product[]>([]);
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [showSellForm, setShowSellForm] = useState(false);
   const [sortOption, setSortOption] = useState("Newest");
   const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const [formData, setFormData] = useState({
     title: "",
@@ -48,34 +66,63 @@ const Marketplace = () => {
 
   const [imagePreview, setImagePreview] = useState("");
 
+  const formatListings = useCallback(
+    (listings: MarketplaceListingDto[]): Product[] =>
+      listings.map((listing) => ({
+        id: listing.id,
+        title: listing.title,
+        price: Number(listing.price),
+        category: listing.category,
+        condition: listing.condition,
+        location: listing.location,
+        description: listing.description,
+        image: listing.image,
+      })),
+    []
+  );
+
+  const loadListings = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const listings = await getListings();
+      setProducts(formatListings(listings));
+    } catch (err) {
+      console.error("Failed to load listings:", err);
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load marketplace listings."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [formatListings]);
+
   useEffect(() => {
-    const loadListings = async () => {
-      try {
-        const listings = await getListings();
-
-        const formattedListings = listings.map(
-          (listing: any) => ({
-            id: listing.id,
-            title: listing.title,
-            price: Number(listing.price),
-            category: listing.category,
-            condition: listing.condition,
-            location: listing.location,
-            description: listing.description,
-            image: listing.image
-          })
+    const controller = new AbortController();
+    getListings(controller.signal)
+      .then((listings) => {
+        setProducts(formatListings(listings));
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        console.error("Failed to load listings:", err);
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load marketplace listings."
         );
-
-        setProducts(formattedListings);
-      } catch (error) {
-        console.error("Failed to load listings:", error);
-      } finally {
-        setLoading(false);
-      }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      });
+    return () => {
+      controller.abort();
     };
-
-    loadListings();
-  }, []);
+  }, [formatListings]);
 
   const filteredProducts = [...products]
     .filter((product) => {
@@ -127,12 +174,12 @@ const Marketplace = () => {
     if (!file) return;
 
     if (!file.type.startsWith("image/")) {
-      alert("Please select an image file.");
+      toast.warning("Invalid file", "Please select a PNG, JPG, or WEBP image.", "mkt-img-type");
       return;
     }
 
     if (file.size > 5 * 1024 * 1024) {
-      alert("Image size must be less than 5MB.");
+      toast.warning("File too large", "Image size must be less than 5MB.", "mkt-img-size");
       return;
     }
 
@@ -156,13 +203,12 @@ const Marketplace = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    const token = localStorage.getItem("access_token");
-
-    if (!token) {
-      alert("Please log in to sell an item.");
+    if (!isAuthenticated) {
+      toast.warning("Sign in required", "Please log in to sell an item.", "mkt-auth");
       return;
     }
 
+    setSubmitting(true);
     try {
       const data = new FormData();
 
@@ -177,24 +223,10 @@ const Marketplace = () => {
         data.append("image", formData.image);
       }
 
-      const response = await fetch(
-        `${API_URL}/marketplace`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-          body: data,
-        }
-      );
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          result.message || "Failed to create listing"
-        );
-      }
+      const result = await fetchApi<MarketplaceListingDto>("/marketplace", {
+        method: "POST",
+        body: data,
+      });
 
       const newProduct: Product = {
         id: result.id,
@@ -223,97 +255,103 @@ const Marketplace = () => {
       setShowSellForm(false);
       setSelectedCategory("All");
 
-      alert("Item listed successfully!");
+      toast.success("Item listed!", `${newProduct.title} is now on the noticeboard.`);
     } catch (error) {
       console.error(error);
 
-      alert(
-        error instanceof Error
-          ? error.message
-          : "Something went wrong"
+      toast.error(
+        "Couldn't list item",
+        error instanceof Error ? error.message : "Something went wrong."
       );
+    } finally {
+      setSubmitting(false);
     }
   };
 
   return (
-    <main className="min-h-screen bg-gray-50 px-4 py-8 md:px-8 lg:px-16">
+    <main className="min-h-screen bg-[#f6f3ec] px-4 py-10 md:px-8 lg:px-16">
       <div className="mx-auto max-w-7xl">
-        <section className="mb-8">
-          <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
+        <section className="mb-8 border-b border-[#ddd6c7] pb-6">
+          <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
             <div>
-              <h1 className="text-3xl font-bold text-gray-900 md:text-4xl">
+              <p className="font-mono text-xs uppercase tracking-widest text-[#c85a17]">
+                Section A
+              </p>
+              <h1 className="font-display mt-2 text-3xl font-semibold text-[#181815] md:text-4xl">
                 Marketplace
               </h1>
 
-              <p className="mt-2 max-w-xl text-gray-500">
+              <p className="mt-2 max-w-xl text-sm text-[#57544d]">
                 Buy and sell items within your campus community.
               </p>
             </div>
 
-            <button
+            <Button
+              variant="primary"
+              size="md"
               onClick={() => setShowSellForm(true)}
-              className="w-fit rounded-xl bg-black px-6 py-3 font-medium text-white transition hover:bg-gray-800"
             >
-              + Sell an Item
-            </button>
+              <PlusIcon size={16} />
+              <span>Sell an Item</span>
+            </Button>
           </div>
         </section>
 
-        <section className="mb-7">
+        <section className="mb-6">
           <div className="relative">
+            <label htmlFor="marketplace-search" className="sr-only">
+              Search marketplace items
+            </label>
             <input
+              id="marketplace-search"
               type="text"
-              placeholder="Search for items..."
+              placeholder="Search for items, categories, or campus gates..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded-xl border border-gray-200 px-12 py-3 outline-none focus:border-black"
+              className="w-full rounded-lg border border-[#ddd6c7] bg-[#fffdf9] py-3 pl-11 pr-4 text-sm text-[#181815] placeholder:text-[#7a756b] focus:border-[#1b4332] focus:outline-none"
             />
 
-            <span className="absolute left-4 top-1/2 -translate-y-1/2 text-lg text-gray-400">
-              🔍
+            <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#7a756b]">
+              <SearchIcon size={18} />
             </span>
           </div>
         </section>
 
-        <section className="mb-10">
-          <div className="flex gap-3 overflow-x-auto pb-2">
+        <section className="mb-8">
+          <div className="flex gap-2 overflow-x-auto pb-2">
             {categories.map((category) => (
-              <button
+              <Button
                 key={category}
+                variant={selectedCategory === category ? "accent" : "secondary"}
+                size="sm"
                 onClick={() => setSelectedCategory(category)}
-                className={`whitespace-nowrap rounded-full px-5 py-2.5 text-sm font-medium transition ${
-                  selectedCategory === category
-                    ? "bg-black text-white"
-                    : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-100"
-                }`}
+                className="whitespace-nowrap"
               >
                 {category}
-              </button>
+              </Button>
             ))}
           </div>
         </section>
 
         <section className="mb-5 flex items-center justify-between">
           <div>
-            <h2 className="text-xl font-bold text-gray-900">
+            <h2 className="font-display text-xl font-semibold text-[#181815]">
               {selectedCategory === "All"
                 ? "Latest Listings"
                 : `${selectedCategory} Listings`}
             </h2>
 
-            <p className="mt-1 text-sm text-gray-500">
+            <p className="mt-1 font-mono text-xs text-[#7a756b]">
               {filteredProducts.length}{" "}
-              {filteredProducts.length === 1
-                ? "item"
-                : "items"}{" "}
-              available
+              {filteredProducts.length === 1 ? "item" : "items"} available
             </p>
           </div>
 
           <select
+            aria-label="Sort listings"
             value={sortOption}
             onChange={(e) => setSortOption(e.target.value)}
-            className="hidden rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm outline-none md:block"
+            className="hidden rounded-lg border border-[#ddd6c7] bg-[#fffdf9] px-3.5 py-2 text-sm text-[#181815] outline-none focus:border-[#1b4332] md:block"
           >
             <option>Newest</option>
             <option>Price: Low to High</option>
@@ -323,11 +361,13 @@ const Marketplace = () => {
 
         <section>
           {loading ? (
-            <div className="flex min-h-60 items-center justify-center">
-              <p className="text-gray-500">
-                Loading listings...
-              </p>
-            </div>
+            <ListingGridSkeleton count={8} />
+          ) : error ? (
+            <ErrorState
+              title="Could not load marketplace listings"
+              message={error}
+              onRetry={loadListings}
+            />
           ) : filteredProducts.length > 0 ? (
             <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {filteredProducts.map((product) => (
@@ -338,36 +378,53 @@ const Marketplace = () => {
               ))}
             </div>
           ) : (
-            <div className="flex min-h-60 items-center justify-center rounded-2xl border border-dashed border-gray-300 bg-white">
-              <p className="text-gray-500">
-                No products found in this category.
-              </p>
-            </div>
+            <EmptyState
+              title="No products found"
+              description={
+                selectedCategory !== "All" || searchQuery
+                  ? "Try clearing your search or switching categories."
+                  : "No items have been listed in the marketplace yet."
+              }
+              actionLabel={
+                selectedCategory !== "All" || searchQuery
+                  ? "Reset filters"
+                  : undefined
+              }
+              onAction={
+                selectedCategory !== "All" || searchQuery
+                  ? () => {
+                      setSelectedCategory("All");
+                      setSearchQuery("");
+                    }
+                  : undefined
+              }
+            />
           )}
         </section>
       </div>
 
       {showSellForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
-            <div className="mb-6 flex items-center justify-between">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-[#ddd6c7] bg-[#fffdf9] p-6 shadow-xl">
+            <div className="mb-6 flex items-center justify-between border-b border-[#ede8dc] pb-4">
               <div>
-                <h2 className="text-2xl font-bold text-gray-900">
+                <h2 className="font-display text-2xl font-semibold text-[#181815]">
                   Sell an Item
                 </h2>
 
-                <p className="mt-1 text-sm text-gray-500">
+                <p className="mt-1 text-sm text-[#57544d]">
                   Add the details of the item you want to sell.
                 </p>
               </div>
 
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="iconSm"
+                aria-label="Close modal"
                 onClick={() => setShowSellForm(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-gray-100 text-gray-600 transition hover:bg-gray-200"
               >
-                ✕
-              </button>
+                <CloseIcon size={16} />
+              </Button>
             </div>
 
             <form
@@ -477,16 +534,16 @@ const Marketplace = () => {
                 </label>
 
                 {!imagePreview ? (
-                  <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-gray-300 bg-gray-50 px-6 py-10 transition hover:border-gray-400 hover:bg-gray-100">
-                    <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-white text-2xl shadow-sm">
-                      📷
+                  <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-[#c7beab] bg-[#f6f3ec] px-6 py-10 transition hover:border-[#1b4332]">
+                    <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-lg border border-[#ddd6c7] bg-[#fffdf9] text-[#1b4332]">
+                      <CameraIcon size={20} />
                     </div>
 
-                    <p className="text-sm font-medium text-gray-700">
+                    <p className="text-sm font-medium text-[#181815]">
                       Click to upload an image
                     </p>
 
-                    <p className="mt-1 text-xs text-gray-400">
+                    <p className="mt-1 text-xs text-[#7a756b]">
                       PNG, JPG or WEBP · Max 5MB
                     </p>
 
@@ -498,20 +555,24 @@ const Marketplace = () => {
                     />
                   </label>
                 ) : (
-                  <div className="relative overflow-hidden rounded-xl border border-gray-200">
-                    <img
+                  <div className="relative h-64 overflow-hidden rounded-xl border border-[#ddd6c7]">
+                    <Image
                       src={imagePreview}
                       alt="Selected item"
-                      className="h-64 w-full object-cover"
+                      fill
+                      unoptimized
+                      className="object-cover"
                     />
 
-                    <button
-                      type="button"
+                    <Button
+                      variant="destructive"
+                      size="sm"
                       onClick={removeImage}
-                      className="absolute right-3 top-3 rounded-lg bg-black/70 px-3 py-2 text-sm font-medium text-white transition hover:bg-black"
+                      className="!absolute right-3 top-3"
                     >
-                      Remove
-                    </button>
+                      <TrashIcon size={14} />
+                      <span>Remove</span>
+                    </Button>
                   </div>
                 )}
               </div>
@@ -533,20 +594,25 @@ const Marketplace = () => {
               </div>
 
               <div className="flex justify-end gap-3 pt-3">
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="md"
                   onClick={() => setShowSellForm(false)}
-                  className="rounded-xl border border-gray-200 px-5 py-3 font-medium text-gray-700 transition hover:bg-gray-100"
+                  disabled={submitting}
                 >
                   Cancel
-                </button>
+                </Button>
 
-                <button
+                <Button
                   type="submit"
-                  className="rounded-xl bg-black px-6 py-3 font-medium text-white transition hover:bg-gray-800"
+                  variant="primary"
+                  size="md"
+                  loading={submitting}
+                  loadingLabel="Posting..."
                 >
-                  Add Item
-                </button>
+                  <PlusIcon size={16} />
+                  <span>Add Item</span>
+                </Button>
               </div>
             </form>
           </div>

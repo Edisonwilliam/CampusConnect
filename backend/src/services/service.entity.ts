@@ -5,6 +5,7 @@ import {
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
+  type Relation,
 } from 'typeorm';
 import { User } from '../users/user.entity';
 
@@ -34,6 +35,9 @@ export class Service {
   @Column({ nullable: true })
   image: string;
 
+  @Column({ type: 'varchar', nullable: true })
+  imagePublicId?: string | null;
+
   @Column()
   userId: number;
 
@@ -41,7 +45,7 @@ export class Service {
     onDelete: 'CASCADE',
   })
   @JoinColumn({ name: 'userId' })
-  user: User;
+  user: Relation<User>;
 
   @CreateDateColumn()
   createdAt: Date;

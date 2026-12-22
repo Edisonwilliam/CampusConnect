@@ -1,89 +1,69 @@
 import {
   Body,
   Controller,
+  Delete,
+  ForbiddenException,
   Get,
   Param,
+  ParseIntPipe,
   Patch,
   Post,
-  Delete,
   Request,
   UseGuards,
-  ForbiddenException,
 } from '@nestjs/common';
 
 import { UsersService } from './users.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { AdminGuard } from '../auth/guards/admin.guard';
 
 @Controller('users')
+@UseGuards(JwtAuthGuard)
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
+  @UseGuards(AdminGuard)
   @Post()
   create(@Body() createUserDto: CreateUserDto) {
     return this.usersService.create(createUserDto);
   }
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(AdminGuard)
   @Get()
-  findAll(@Request() req: any) {
-    if (req.user.role !== 'admin') {
-      throw new ForbiddenException(
-        'Only admins can view all users',
-      );
-    }
-
+  findAll() {
     return this.usersService.findAll();
   }
 
-  @UseGuards(JwtAuthGuard)
   @Get(':id')
-  findOne(
-    @Param('id') id: string,
-    @Request() req: any,
-  ) {
-    const userId = Number(id);
-
-    if (req.user.role !== 'admin' && req.user.userId !== userId) {
+  findOne(@Param('id', ParseIntPipe) id: number, @Request() req: any) {
+    if (req.user.role !== 'admin' && req.user.userId !== id) {
       throw new ForbiddenException(
         'You do not have permission to view this user',
       );
     }
 
-    return this.usersService.findOne(userId);
+    return this.usersService.findOne(id);
   }
 
-  @UseGuards(JwtAuthGuard)
   @Patch(':id')
   update(
-    @Param('id') id: string,
+    @Param('id', ParseIntPipe) id: number,
     @Body() updateUserDto: UpdateUserDto,
     @Request() req: any,
   ) {
-    const userId = Number(id);
-
-    if (req.user.role !== 'admin' && req.user.userId !== userId) {
+    if (req.user.role !== 'admin' && req.user.userId !== id) {
       throw new ForbiddenException(
         'You do not have permission to update this user',
       );
     }
 
-    return this.usersService.update(userId, updateUserDto);
+    return this.usersService.update(id, updateUserDto);
   }
 
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(AdminGuard)
   @Delete(':id')
-  remove(
-    @Param('id') id: string,
-    @Request() req: any,
-  ) {
-    if (req.user.role !== 'admin') {
-      throw new ForbiddenException(
-        'Only admins can delete users',
-      );
-    }
-
-    return this.usersService.remove(Number(id));
+  remove(@Param('id', ParseIntPipe) id: number) {
+    return this.usersService.remove(id);
   }
 }
