@@ -34,13 +34,19 @@ export class AuthController {
     private readonly configService: ConfigService,
   ) {}
 
-  private setSessionCookie(res: Response, token: string) {
+  private getCookieOptions() {
     const isProd = this.configService.get<string>('NODE_ENV') === 'production';
-    res.cookie('cc_session', token, {
+    return {
       httpOnly: true,
-      sameSite: 'lax',
+      sameSite: (isProd ? 'none' : 'lax') as 'none' | 'lax',
       secure: isProd,
       path: '/',
+    };
+  }
+
+  private setSessionCookie(res: Response, token: string) {
+    res.cookie('cc_session', token, {
+      ...this.getCookieOptions(),
       maxAge: 24 * 60 * 60 * 1000,
     });
   }
@@ -87,13 +93,7 @@ export class AuthController {
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   logout(@Res({ passthrough: true }) res: Response) {
-    const isProd = this.configService.get<string>('NODE_ENV') === 'production';
-    res.clearCookie('cc_session', {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: isProd,
-      path: '/',
-    });
+    res.clearCookie('cc_session', this.getCookieOptions());
     return { message: 'Logged out successfully' };
   }
 

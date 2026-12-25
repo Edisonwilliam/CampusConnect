@@ -17,13 +17,21 @@ export class CaptchaService {
   }
 
   getMode(): { mode: 'turnstile' | 'recaptcha' | 'challenge'; siteKey?: string } {
-    if (this.configService.get<string>('TURNSTILE_SECRET_KEY')) {
+    const externalEnabled =
+      this.configService.get<string>('ENABLE_EXTERNAL_CAPTCHA') === 'true';
+    if (
+      externalEnabled &&
+      this.configService.get<string>('TURNSTILE_SECRET_KEY')
+    ) {
       return {
         mode: 'turnstile',
         siteKey: this.configService.get<string>('TURNSTILE_SITE_KEY'),
       };
     }
-    if (this.configService.get<string>('RECAPTCHA_SECRET_KEY')) {
+    if (
+      externalEnabled &&
+      this.configService.get<string>('RECAPTCHA_SECRET_KEY')
+    ) {
       return {
         mode: 'recaptcha',
         siteKey: this.configService.get<string>('RECAPTCHA_SITE_KEY'),
@@ -61,9 +69,12 @@ export class CaptchaService {
       throw new BadRequestException('Human verification failed');
     }
 
-    const turnstileSecret = this.configService.get<string>(
-      'TURNSTILE_SECRET_KEY',
-    );
+    const externalEnabled =
+      this.configService.get<string>('ENABLE_EXTERNAL_CAPTCHA') === 'true';
+
+    const turnstileSecret = externalEnabled
+      ? this.configService.get<string>('TURNSTILE_SECRET_KEY')
+      : undefined;
     if (turnstileSecret) {
       const ok = await this.verifyExternal(
         'https://challenges.cloudflare.com/turnstile/v0/siteverify',
@@ -77,9 +88,9 @@ export class CaptchaService {
       return;
     }
 
-    const recaptchaSecret = this.configService.get<string>(
-      'RECAPTCHA_SECRET_KEY',
-    );
+    const recaptchaSecret = externalEnabled
+      ? this.configService.get<string>('RECAPTCHA_SECRET_KEY')
+      : undefined;
     if (recaptchaSecret) {
       const ok = await this.verifyExternal(
         'https://www.google.com/recaptcha/api/siteverify',

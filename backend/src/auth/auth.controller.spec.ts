@@ -40,7 +40,7 @@ describe('AuthController', () => {
       'jwt_token',
       expect.objectContaining({
         httpOnly: true,
-        sameSite: 'lax',
+        sameSite: 'none',
         secure: true,
       }),
     );
